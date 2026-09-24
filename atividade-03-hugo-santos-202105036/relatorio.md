@@ -95,24 +95,24 @@ Convenção do potenciômetro (`peso_liquido ≈ 5 × %pot − 50`): 5 % → −
 - **Estado inicial:** simulação recém-iniciada, potenciômetro em 50 %, botão solto.
 - **Entradas:** nenhuma alteração por ~5 s.
 - **Esperado:** LED verde aceso, vermelho apagado, sem buzzer. Primeiro evento `valid:true, filtered:false, state:VALIDO`, `value≈200`; eventos seguintes com o potenciômetro parado `filtered:true, state:FILTRADO` (variação 0 g < 2 g). `sensor_silent:false`.
-- **Observado:** com o potenciômetro parado em `raw_value:96` (≈19 %), aos ~10 s de simulação o serial mostra eventos com `"value":46,"state":"FILTRADO","valid":true,"filtered":true,"sensor_silent":false` (sequências 5 a 9, `eventTimeMs` 5560 a 9608). LED verde aceso, LED vermelho apagado. Resultado igual ao esperado, exceto o valor (46 g em vez de ≈200 g), pois a posição do potenciômetro era outra. Evidência: `evidencias/teste-normal.png`
+- **Observado:** com o potenciômetro parado em `raw_value:96` (≈19 %), aos ~10 s de simulação o serial mostra eventos com `"value":46,"state":"FILTRADO","valid":true,"filtered":true,"sensor_silent":false` (sequências 5 a 9, `eventTimeMs` 5560 a 9608). LED verde aceso, LED vermelho apagado. Resultado igual ao esperado, exceto o valor (46 g em vez de ≈200 g), pois a posição do potenciômetro era outra. Evidência: !(evidencias/teste-normal.png)
 - **Explicação:** o valor está dentro da faixa e o sistema não atua; leituras idênticas são ruído/repetição e são marcadas como filtradas.
 
 ### Teste 2 — Decisão e atuação
 - **Estado inicial:** estado do teste 1 (≈200 g, LED verde).
 - **Entradas:** (a) potenciômetro para 5 % por ~5 s; (b) para 95 % por ~5 s; (c) volta para 50 %.
 - **Esperado:** (a) `value≈−25`, `valid:false, state:INVALIDO`, LED vermelho, um único bipe curto; (b) `value≈425`, `valid:false`, LED vermelho, sem novo bipe (já estava inválido; o bipe só ocorre na transição); (c) `valid:true`, LED verde de volta (filtrado ou não, conforme a variação).
-- **Observado:** com o potenciômetro no mínimo (`raw_value:9`), aos ~54 s o serial mostra `"value":-41,"state":"INVALIDO","valid":false,"filtered":false,"sensor_silent":false` repetido (sequências 49 a 52). LED vermelho aceso e LED verde apagado. Evidência: `evidencias/teste-decisao.png`. 
+- **Observado:** com o potenciômetro no mínimo (`raw_value:9`), aos ~54 s o serial mostra `"value":-41,"state":"INVALIDO","valid":false,"filtered":false,"sensor_silent":false` repetido (sequências 49 a 52). LED vermelho aceso e LED verde apagado. Evidência: !(evidencias/teste-decisao.png). 
 - **Explicação:** peso líquido negativo (abaixo da tara) ou acima da capacidade é fisicamente impossível; o sistema descarta o valor, sinaliza e não repete o alarme a cada segundo.
 
 ### Teste 3 — Adversarial (final 6: leitura ausente/impossível/fora da faixa)
 - **Estado inicial:** potenciômetro em 50 %, leituras válidas há mais de 10 s.
 - **Entradas:** pressionar e **segurar** o botão por ~15 s; soltar.
 - **Esperado:** desde o 1º segundo `value:null, raw_value:null, valid:false, state:SEM_LEITURA`, LED vermelho. Após ≥ 10 s sem leitura: `sensor_silent:true, state:SENSOR_SILENCIOSO` e 3 bipes (uma vez só). Ao soltar: volta `valid:true`, LED verde, `sensor_silent:false`.
-- **Observado:** [PREENCHER] — ver `evidencias/teste-adversarial.png`.
+- **Observado:**  !(evidencias/teste-adversarial.png).
 - **Por que uma implementação ingênua erraria:** reaproveitar o último peso (200 g) ou tratar a ausência como 0 g faria o sistema afirmar que a despensa está vazia, ou que está normal, quando na verdade não há dado — justamente o alerta falso da Atividade 01.
 - **Mecanismo implementado:** ausência vira `null` + `valid:false`; `lastValidReadingAt` mede o tempo sem leitura; ao passar de 10 s marca `sensor_silent` e alerta uma vez.
-- **Saída observada:** com o botão segurado, aos ~48 s o serial mostra `"value":null,"state":"SENSOR_SILENCIOSO","raw_value":null,"valid":false,"filtered":false,"sensor_silent":true` (sequências 45 e 46, `eventTimeMs` 47340 e 48352). LED vermelho aceso e LED verde apagado. Evidência: `evidencias/teste-adversarial.png`.
+- **Saída observada:** com o botão segurado, aos ~48 s o serial mostra `"value":null,"state":"SENSOR_SILENCIOSO","raw_value":null,"valid":false,"filtered":false,"sensor_silent":true` (sequências 45 e 46, `eventTimeMs` 47340 e 48352). LED vermelho aceso e LED verde apagado.
 
 ## 9. Limitações da simulação
 
