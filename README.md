@@ -22,12 +22,12 @@ Nas atividades práticas, o sistema é construído por partes, em forma de prot�
 
 ```
 vento/
-  README.md
+  atividade-03-kelvin-oliveira-202105042/ Protótipo individual (Kelvin)
+  atividade-03-hugo-santos-202105036/   Protótipo individual (Hugo)
+  marco-2/             Integração ESP32, MQTT e consumer
   atividade-01/        Hipótese inicial de sistema ubíquo
   atividade-02/        Modelagem de processamento de eventos
-  atividade-03-kelvin/ Protótipo individual (Kelvin)
-  atividade-03-hugo/   Protótipo individual (Hugo)
-  marco-2/             Integração ESP32, MQTT e consumer
+  README.md
 ```
 
 | Pasta | Conteúdo |
