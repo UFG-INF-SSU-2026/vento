@@ -1,0 +1,38 @@
+@startuml architecture-components
+title Marco 2: Arquitetura de componentes
+
+skinparam componentStyle rectangle
+
+node "Wokwi (simulador)" {
+  component "ESP32\nesp32-kelvin-01" as esp32 {
+    [Leitura do potenciômetro (D34)] as pot
+    [Validação e máquina de estados\nNORMAL, ATENCAO, CRITICO, INVALIDO] as fsm
+    [Publicador MQTT + SNTP] as pub
+  }
+  [LEDs e buzzer] as actuators
+}
+
+node "Máquina local" {
+  component "Mosquitto\nporta 1883, sem autenticação" as broker
+  component "consumer.py\ndespensa-consumer" as consumer
+  database "logs/events.jsonl" as log
+}
+
+cloud "pool.ntp.org" as ntp
+
+pot --> fsm : peso (g)
+fsm --> actuators : atuação por estado
+fsm --> pub : estado e leitura
+pub --> ntp : SNTP\n(eventTimestamp)
+pub --> broker : PUBLISH, QoS 0\ndespensa/pote-cafe-01/telemetria\nvia host.wokwi.internal (Private Gateway)
+broker --> consumer : SUBSCRIBE\ndespensa/pote-cafe-01/telemetria
+consumer --> log : 1 evento JSON por linha
+consumer --> consumer : exibe no terminal\ncom cor por estado
+
+note bottom of consumer
+  Falha considerada: broker indisponível
+  na inicialização. O consumer tenta
+  reconectar a cada 5 segundos.
+end note
+
+@enduml
