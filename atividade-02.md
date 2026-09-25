@@ -11,36 +11,43 @@
 
 | # | Nome | Descrição |
 |---|------|-----------|
-| E1 | `peso.leitura` | Leitura periódica de peso publicada pelo ESP32 |
+| E1 | `estoque.avaliacao` | Avaliação periódica de peso e estado publicada pelo ESP32 |
 | E2 | `consumo.anomalia` | Queda brusca de peso detectada pelo backend (variação > 30% em < 30 min) |
 
 ---
 
 ### 2. Contrato dos Eventos
 
-**E1 — `peso.leitura`**
+**E1 — `estoque.avaliacao`**
 
 | Campo | Valor / Tipo | Unidade |
 |-------|-------------|---------|
-| `nome` | `peso.leitura` | — |
-| `produtor` | ESP32 (id do dispositivo) | — |
-| `entidade` | recipiente (ex: `pote-cafe-01`) | — |
-| `evento_ts` | timestamp ISO 8601 | UTC |
-| `peso_bruto` | float | gramas (g) |
-| `seq` | inteiro incremental por dispositivo | — |
+| `schemaVersion` | number (atual: `1`) | — |
+| `eventId` | string (`{deviceId}-{sequence}`) | — |
+| `eventType` | `estoque.avaliacao` | — |
+| `deviceId` | ESP32 (id do dispositivo) | — |
+| `entityId` | recipiente (ex: `pote-cafe-01`) | — |
+| `eventTimestamp` | string ISO 8601 (`YYYY-MM-DDTHH:MM:SSZ`) | UTC |
+| `sequence` | inteiro incremental por dispositivo | — |
+| `value` | number | gramas (g) |
+| `unit` | string (`g`) | — |
+| `state` | `NORMAL`, `ATENCAO`, `CRITICO` ou `INVALIDO` | — |
+| `persisted_ms` | number | ms |
+| `notified` | boolean | — |
+| `valid` | boolean | — |
 
 **E2 — `consumo.anomalia`**
 
 | Campo | Valor / Tipo | Unidade |
 |-------|-------------|---------|
-| `nome` | `consumo.anomalia` | — |
-| `produtor` | backend (microsserviço de análise) | — |
-| `entidade` | recipiente | — |
-| `evento_ts` | timestamp da leitura que disparou | UTC |
-| `peso_anterior` | float | g |
-| `peso_atual` | float | g |
-| `variacao_pct` | float | % |
-| `seq` | UUID gerado pelo backend | — |
+| `eventType` | `consumo.anomalia` | — |
+| `producerId` | backend (microsserviço de análise) | — |
+| `entityId` | recipiente | — |
+| `eventTimestamp` | timestamp da leitura que disparou | UTC |
+| `previousWeight` | float | g |
+| `currentWeight` | float | g |
+| `variationPct` | float | % |
+| `eventId` | UUID gerado pelo backend | — |
 
 ---
 
@@ -49,26 +56,33 @@
 **E1:**
 ```json
 {
-  "nome": "peso.leitura",
-  "produtor": "esp32-cozinha-01",
-  "entidade": "pote-cafe-01",
-  "evento_ts": "2025-09-12T08:05:00Z",
-  "peso_bruto": 342.5,
-  "seq": 10482
+  "schemaVersion": 1,
+  "eventId": "esp32-kelvin-01-17",
+  "eventType": "estoque.avaliacao",
+  "deviceId": "esp32-kelvin-01",
+  "entityId": "pote-cafe-01",
+  "eventTimestamp": "2026-09-25T19:50:21Z",
+  "sequence": 17,
+  "value": 136,
+  "unit": "g",
+  "state": "ATENCAO",
+  "persisted_ms": 2300,
+  "notified": false,
+  "valid": true
 }
 ```
 
 **E2:**
 ```json
 {
-  "nome": "consumo.anomalia",
-  "produtor": "backend-analise",
-  "entidade": "pote-cafe-01",
-  "evento_ts": "2025-09-14T15:32:00Z",
-  "peso_anterior": 320.0,
-  "peso_atual": 198.0,
-  "variacao_pct": 38.1,
-  "seq": "a3f2-9c11-4e87-bb01-7fd2130c8e44"
+  "eventType": "consumo.anomalia",
+  "producerId": "backend-analise",
+  "entityId": "pote-cafe-01",
+  "eventTimestamp": "2025-09-14T15:32:00Z",
+  "previousWeight": 320.0,
+  "currentWeight": 198.0,
+  "variationPct": 38.1,
+  "eventId": "a3f2-9c11-4e87-bb01-7fd2130c8e44"
 }
 ```
 
@@ -78,9 +92,9 @@
 
 | Problema | Critério | Ação |
 |----------|----------|------|
-| **Inválido** | `peso_bruto < 0` ou `> capacidade_maxima` | Descartar; registrar em log de erro |
-| **Duplicado** | Mesmo `produtor` + `seq` já recebido | Descartar silenciosamente |
-| **Desatualizado** | `evento_ts` com atraso > 30 min ao chegar no broker | Mover para fila separada `late-events` |
+| **Inválido** | `value < 0` ou `> capacidade_maxima` | Descartar; registrar em log de erro |
+| **Duplicado** | Mesmo `deviceId` + `sequence` já recebido | Descartar silenciosamente |
+| **Desatualizado** | `eventTimestamp` com atraso > 30 min ao chegar no broker | Mover para fila separada `late-events` |
 
 ---
 
@@ -89,10 +103,10 @@
 ### 5. Caminho das Operações
 
 ```
-[E1: peso.leitura]
-  → Validação (peso válido? seq duplicado?)
+[E1: estoque.avaliacao]
+  → Validação (value válido? sequence duplicado?)
   → Filtragem (variação < 2g? ignorar ruído)
-  → Transformação (peso_bruto → peso_liquido = peso_bruto - tara)
+  → Transformação (value → netWeight = value - tara)
   → Agrupamento por entidade (pote)
   → Agregação em janela deslizante de 7 dias
   → Detecção: taxa de consumo diária calculada
@@ -130,7 +144,7 @@
 
 ### 7. Semântica Temporal
 
-O sistema usa **tempo do evento** (`evento_ts`), não o tempo de processamento.
+O sistema usa **tempo do evento** (`eventTimestamp`), não o tempo de processamento.
 
 **Justificativa:** O ESP32 pode acumular leituras offline e enviá-las em lote ao reconectar. Usar o tempo de processamento colocaria todas essas leituras no mesmo instante, distorcendo a taxa de consumo calculada e corrompendo a janela de 7 dias.
 
@@ -154,36 +168,36 @@ O sistema usa **tempo do evento** (`evento_ts`), não o tempo de processamento.
 ```
 // Avaliado a cada novo E1 recebido para uma entidade
 
-FUNCTION avaliar_consumo(entidade, evento_ts, seq, peso_bruto):
+FUNCTION avaliar_consumo(entityId, eventTimestamp, sequence, value):
 
   // Validação
-  IF peso_bruto < 0 OR peso_bruto > capacidade_maxima(entidade):
+  IF value < 0 OR value > capacidade_maxima(entityId):
     REJEITAR evento
     REGISTRAR erro
     RETURN
 
-  IF is_duplicado(entidade, seq):
+  IF is_duplicado(entityId, sequence):
     DESCARTAR silenciosamente
     RETURN
 
   // Tratamento de atraso
-  atraso = agora() - evento_ts
+  atraso = agora() - eventTimestamp
   IF atraso > 30min:
     MOVER para fila late-events
     RETURN
 
   // Transformação
-  peso_liquido = peso_bruto - tara(entidade)
+  netWeight = value - tara(entityId)
 
   // Filtragem de ruído
-  ultima_leitura = carregar_ultima_leitura(entidade)
-  IF abs(peso_liquido - ultima_leitura) < 2g:
+  ultima_leitura = carregar_ultima_leitura(entityId)
+  IF abs(netWeight - ultima_leitura) < 2g:
     RETURN  // variação insignificante
 
   // Atualiza estado da janela deslizante
-  janela = carregar_leituras(entidade, ultimos=7dias)
-  janela.adicionar(evento_ts, peso_liquido)
-  janela.remover_anteriores_a(evento_ts - 7dias)
+  janela = carregar_leituras(entityId, ultimos=7dias)
+  janela.adicionar(eventTimestamp, netWeight)
+  janela.remover_anteriores_a(eventTimestamp - 7dias)
 
   IF janela.tamanho() < 2:
     RETURN  // dados insuficientes para cálculo
@@ -198,8 +212,8 @@ FUNCTION avaliar_consumo(entidade, evento_ts, seq, peso_bruto):
 
   // Decisão e atuação
   IF dias_restantes <= 3:
-    IF NOT ja_na_lista(entidade):
-      ADICIONAR entidade à lista_de_compras
+    IF NOT ja_na_lista(entityId):
+      ADICIONAR entityId à lista_de_compras
       AGENDAR notificacao para proxima_sexta_feira(17h)
 ```
 
@@ -211,7 +225,7 @@ FUNCTION avaliar_consumo(entidade, evento_ts, seq, peso_bruto):
 
 | Operação | Local | Estado mantido |
 |----------|-------|---------------|
-| Leitura do sensor, formatação JSON, publicação MQTT, buffer local, resposta a comandos | **Dispositivo** (ESP32) | Número de sequência (`seq`); buffer de leituras em memória flash |
+| Leitura do sensor, formatação JSON, publicação MQTT, buffer local, resposta a comandos | **Dispositivo** (ESP32) | Número de sequência (`sequence`); buffer de leituras em memória flash |
 | Recebimento, roteamento e enfileiramento das mensagens | **Névoa** (broker MQTT local — Mosquitto) | Fila de mensagens com QoS 1 |
 | Validação, detecção, janela deslizante, previsão, lista de compras | **Nuvem** (backend Spring Boot + PostgreSQL) | Histórico de leituras, estado da janela, lista de compras |
 
@@ -239,7 +253,7 @@ Critério: **conectividade e disponibilidade.** Se a internet cair, o broker loc
 | **Broker MQTT (névoa)** | Armazena mensagens com QoS 1 na fila persistente local |
 | **Backend (nuvem)** | Detecta ausência de novos pacotes; ao detectar silêncio por tempo configurável, registra o gap e mantém a última lista de compras gerada disponível no app |
 | **App (usuário)** | Exibe aviso "dados desatualizados desde HH:MM"; última lista permanece acessível |
-| **Reconexão** | Backend percebe retorno da conexão e publica comando no tópico `despensa/{id}/comando`; broker entrega ao ESP32; ESP32 envia leituras do buffer com `evento_ts` originais; backend reprocessa eventos dentro da tolerância de 30 min; demais vão para `late-events` |
+| **Reconexão** | Backend percebe retorno da conexão e publica comando no tópico `despensa/{id}/comando`; broker entrega ao ESP32; ESP32 envia leituras do buffer com `eventTimestamp` originais; backend reprocessa eventos dentro da tolerância de 30 min; demais vão para `late-events` |
 
 **Degradação:** o sistema perde temporariamente a capacidade de gerar novas previsões, mas não perde dados históricos, não interrompe a coleta local e não trava a interface do usuário.
 
