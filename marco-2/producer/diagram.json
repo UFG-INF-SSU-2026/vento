@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "author": "Kelvin",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "wokwi-esp32-devkit-v1", "id": "esp32", "top": 0, "left": 0, "attrs": {} },
+    { "type": "wokwi-potentiometer", "id": "pot1", "top": -80, "left": 200, "attrs": { "value": "0" } },
+    { "type": "wokwi-led", "id": "led_green", "top": 50, "left": 300, "attrs": { "color": "green" } },
+    { "type": "wokwi-led", "id": "led_yellow", "top": 120, "left": 300, "attrs": { "color": "yellow" } },
+    { "type": "wokwi-led", "id": "led_red", "top": 190, "left": 300, "attrs": { "color": "red" } },
+    { "type": "wokwi-buzzer", "id": "bz1", "top": 260, "left": 200, "attrs": {} }
+  ],
+  "connections": [
+    ["esp32:TX0", "$serialMonitor:RX", "", []],
+    ["esp32:RX0", "$serialMonitor:TX", "", []],
+    ["pot1:VCC", "esp32:3V3", "red", []],
+    ["pot1:GND", "esp32:GND.1", "black", []],
+    ["pot1:SIG", "esp32:D34", "orange", []],
+    ["led_green:A", "esp32:D25", "green", []],
+    ["led_green:C", "esp32:GND.1", "black", []],
+    ["led_yellow:A", "esp32:D26", "yellow", []],
+    ["led_yellow:C", "esp32:GND.1", "black", []],
+    ["led_red:A", "esp32:D27", "red", []],
+    ["led_red:C", "esp32:GND.2", "black", []],
+    ["bz1:1", "esp32:D32", "purple", []],
+    ["bz1:2", "esp32:GND.2", "black", []]
+  ]
+}
