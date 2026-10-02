@@ -6,7 +6,7 @@ participant "Mosquitto" as broker
 participant "Consumer.java" as consumer
 database "events.jsonl" as log
 
-== Falha: consumer inicia com o broker fora ==
+== Falha 1: consumer inicia com o broker fora ==
 loop a cada 5 s, até o broker responder
   consumer -> broker : CONNECT
   broker --> consumer : sem resposta
@@ -14,11 +14,11 @@ loop a cada 5 s, até o broker responder
 end
 
 == Broker no ar ==
-consumer -> broker : CONNECT (despensa-consumer-java)
+consumer -> broker : CONNECT (despensa-consumer-java, sessão persistente)
 broker --> consumer : CONNACK
 consumer -> broker : SUBSCRIBE despensa/pote-cafe-01/telemetria
 broker --> consumer : SUBACK
-note right of consumer : Após esta conexão, uma queda do\nbroker é tratada pela reconexão\nautomática do cliente MQTT (Paho).
+note right of consumer : Após esta conexão, uma queda do broker\nou do consumer é tratada pela reconexão\nautomática do cliente MQTT (Paho).
 
 == Inicialização do ESP32 ==
 esp32 -> esp32 : conecta ao WiFi Wokwi-GUEST
@@ -28,10 +28,26 @@ broker --> esp32 : CONNACK
 
 == Operação (1 evento por segundo) ==
 loop a cada 1 s
-  esp32 -> esp32 : lê peso, valida e atualiza estado
-  esp32 -> broker : PUBLISH estoque.avaliacao (QoS 0)
+  esp32 -> esp32 : lê o peso (potenciômetro) e incrementa a sequence
+  esp32 -> broker : PUBLISH estoque.avaliacao (QoS 0, leitura bruta)
   broker -> consumer : PUBLISH
-  consumer -> consumer : exibe evento colorido por estado
-  consumer -> log : append (1 linha JSON)
+  consumer -> consumer : valida o evento e descarta duplicados
+  consumer -> consumer : classifica o estado\n(histerese e persistência de 10 s, tempo do evento)
+  consumer -> consumer : exibe o evento colorido por estado
+  consumer -> log : append (1 linha JSON com state, valid e persisted_ms)
 end
+
+== Falha 2: consumer fora do ar com tudo rodando ==
+consumer -> consumer : conexão perdida (ou consumer parado)
+loop enquanto o consumer está fora
+  esp32 -> broker : PUBLISH estoque.avaliacao (QoS 0)
+  broker -> broker : enfileira a mensagem na sessão do consumer
+end
+consumer -> broker : CONNECT (despensa-consumer-java, sessão persistente)
+broker --> consumer : CONNACK
+consumer -> broker : SUBSCRIBE despensa/pote-cafe-01/telemetria
+broker --> consumer : SUBACK
+broker -> consumer : PUBLISH das mensagens enfileiradas
+consumer -> consumer : processa os eventos acumulados\n(sequência contínua, sem Sequence gap)
+note right of broker : Se for o broker que cai, o ESP32 tenta\nreconectar a cada 2 s e não gera eventos\nenquanto estiver fora.
 @enduml

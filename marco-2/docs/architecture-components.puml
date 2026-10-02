@@ -6,36 +6,42 @@ skinparam componentStyle rectangle
 node "Wokwi (simulador)" {
   component "ESP32\nesp32-kelvin-01" as esp32 {
     [Leitura do potenciômetro (D34)] as pot
-    [Validação e máquina de estados\nNORMAL, ATENCAO, CRITICO, INVALIDO] as fsm
-    [Publicador MQTT + SNTP] as pub
+    [Publicador MQTT + SNTP\n(sequence e eventTimestamp)] as pub
   }
-  [LEDs e buzzer] as actuators
 }
 
 node "Máquina local" {
-  component "Mosquitto\nporta 1883, sem autenticação" as broker
-  component "Consumer.java\ndespensa-consumer-java" as consumer
+  component "Mosquitto\nporta 1883, sem autenticação\nsessão persistente e fila de mensagens" as broker
+  component "Consumer.java\ndespensa-consumer-java" as consumer {
+    [Assinante MQTT\n(MqttSubscriber)] as sub
+    [Validação e duplicidade\n(EventProcessor, SequenceTracker)] as proc
+    [Máquina de estados\nNORMAL, ATENCAO, CRITICO, INVALIDO\n(StateMachine)] as fsm
+    [Exibição no terminal\ncom cor por estado] as console
+    [Gravação JSONL\n(JsonlEventStore)] as store
+  }
   database "logs/events.jsonl" as log
 }
 
 cloud "pool.ntp.org" as ntp
 
-pot --> fsm : peso (g)
-fsm --> actuators : atuação por estado
-fsm --> pub : estado e leitura
+pot --> pub : peso bruto (g)
 pub --> ntp : SNTP\n(eventTimestamp)
 pub --> broker : PUBLISH, QoS 0\ndespensa/pote-cafe-01/telemetria\nvia host.wokwi.internal (Private Gateway)
-broker --> consumer : SUBSCRIBE\ndespensa/pote-cafe-01/telemetria
-consumer --> log : 1 evento JSON por linha
-consumer --> consumer : exibe no terminal\ncom cor por estado
+broker --> sub : SUBSCRIBE (sessão persistente)\ndespensa/pote-cafe-01/telemetria
+sub --> proc : payload JSON
+proc --> fsm : evento válido\n(tempo do evento)
+fsm --> console : estado
+fsm --> store : evento + state, valid,\npersisted_ms
+store --> log : 1 evento JSON por linha
 
 note bottom of consumer
-  Falha considerada: broker indisponível
-  na inicialização. O consumer tenta
-  reconectar a cada 5 segundos. Após
-  conectar, uma queda do broker é
-  tratada pela reconexão automática
-  do cliente MQTT (Paho).
+  Falhas consideradas:
+  1. Broker indisponível na inicialização:
+  o consumer tenta reconectar a cada 5 s.
+  2. Queda do broker ou do consumer depois
+  de conectado: reconexão automática (Paho)
+  e sessão persistente. O broker enfileira
+  as mensagens enquanto o consumer está fora.
 end note
 
 @enduml
