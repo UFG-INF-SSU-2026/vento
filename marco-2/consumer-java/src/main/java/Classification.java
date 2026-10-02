@@ -1,0 +1,1 @@
+record Classification(State state, boolean valid, long persistedMs) {}
