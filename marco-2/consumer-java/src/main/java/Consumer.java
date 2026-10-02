@@ -8,6 +8,7 @@ import org.json.JSONObject;
 
 import java.io.FileWriter;
 import java.io.IOException;
+import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -15,6 +16,7 @@ import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.Map;
+
 
 public class Consumer {
 
@@ -26,7 +28,7 @@ public class Consumer {
     private static final String CLIENT_ID   = "despensa-consumer-java";
     private static final int    RETRY_DELAY_S = 5;
 
-    private static final Path LOG_DIR  = Paths.get("logs");
+    private static final Path LOG_DIR  = resolveLogDir();
     private static final Path LOG_FILE = LOG_DIR.resolve("events.jsonl");
 
     // terminal colors
@@ -81,6 +83,19 @@ public class Consumer {
 
         } catch (MqttException e) {
             System.err.println("[ERROR] Subscribe failed: " + e.getMessage());
+        }
+    }
+
+    private static Path resolveLogDir() {
+        try {
+            Path codeLocation = Paths.get(
+                    Consumer.class.getProtectionDomain().getCodeSource().getLocation().toURI()
+            );
+            Path baseDir = Files.isDirectory(codeLocation) ? codeLocation : codeLocation.getParent();
+            return baseDir.resolve("../../..").normalize().resolve("logs");
+        } catch (URISyntaxException e) {
+            System.err.println("[WARN] Could not resolve code location, falling back to working directory.");
+            return Paths.get("logs");
         }
     }
 
