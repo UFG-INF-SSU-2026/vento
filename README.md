@@ -30,10 +30,10 @@ vento/
   README.md
 ```
 
-| Pasta | Conteúdo |
-|---|---|
-| `atividade-03-hugo-santos-202105036/` | Protótipo no Wokwi com foco em comunicação e resiliência: contrato de evento, heartbeat, sequência e comportamento em desconexão |
-| `atividade-03-kelvin-oliveira-202105042/` | Protótipo no Wokwi com foco em decisão e atuação: máquina de estados, histerese, persistência de 10 s, rearme do buzzer e estado inválido |
-| `marco-2/` | Integração real entre dois componentes: produtor ESP32 (Wokwi), broker Mosquitto e consumer Python, comunicando por MQTT |
-| `atividade-01.md` | Problema, usuários, contexto, dispositivos, comunicação, processamento, resposta e riscos do sistema completo |
+| Pasta | Conteúdo                                                                                                                                                                          |
+|---|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `atividade-03-hugo-santos-202105036/` | Protótipo no Wokwi com foco em comunicação e resiliência: contrato de evento, heartbeat, sequência e comportamento em desconexão                                                  |
+| `atividade-03-kelvin-oliveira-202105042/` | Protótipo no Wokwi com foco em decisão e atuação: máquina de estados, histerese, persistência de 10 s, rearme do buzzer e estado inválido                                         |
+| `marco-2/` | Integração real entre dois componentes: produtor ESP32 (Wokwi), broker Mosquitto e consumerJava, comunicando por MQTT                                                             |
+| `atividade-01.md` | Problema, usuários, contexto, dispositivos, comunicação, processamento, resposta e riscos do sistema completo                                                                     |
 | `atividade-02.md` | Contrato dos eventos, qualidade e validação, janela e estado, semântica temporal, eventos atrasados, distribuição entre dispositivo, névoa e nuvem, comportamento diante de falha |
