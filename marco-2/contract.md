@@ -15,7 +15,7 @@ Este contrato descreve o evento efetivamente publicado pelo protótipo do Marco 
 | Formato | JSON, UTF-8, um evento por mensagem |
 | Frequência | 1 evento por segundo |
 | Produtor | ESP32 (`esp32-kelvin-01`) |
-| Consumidor | `consumer.py` (assina o tópico exato, exibe e persiste em `logs/events.jsonl`) |
+| Consumidor | `Consumer.java` (assina o tópico exato, exibe e persiste em `logs/events.jsonl`) |
 
 ## Tipo de evento
 
@@ -89,7 +89,7 @@ O Marco 2 valida uma fronteira real de comunicação (produtor, broker e consumi
 | Evento produzido | E1 `estoque.avaliacao` e E2 `consumo.anomalia` | Apenas E1 |
 | Validação de faixa | Backend descarta valor inválido | ESP32 classifica e publica com `valid: false` e `state: INVALIDO` |
 | Duplicidade e atraso | Backend (`deviceId` + `sequence`, `late-events`) | Não implementado |
-| Consumidor | Backend Spring Boot + PostgreSQL | `consumer.py`: exibe e persiste em arquivo JSONL |
+| Consumidor | Backend Spring Boot + PostgreSQL | `Consumer.java`: exibe e persiste em arquivo JSONL |
 | QoS | 1 | 0 |
 | Buffer offline no ESP32 | Memória flash | Não implementado |
 | Timestamp | ISO 8601 UTC | ISO 8601 UTC via SNTP |
@@ -102,4 +102,4 @@ O Marco 2 valida uma fronteira real de comunicação (produtor, broker e consumi
 
 ## Condição de falha considerada
 
-Consumidor iniciado com o broker indisponível: o `consumer.py` tenta reconectar a cada 5 segundos até conseguir e, ao conectar, assina o tópico e passa a persistir os eventos.
+Consumidor iniciado com o broker indisponível: o `Consumer.java` tenta reconectar a cada 5 segundos até conseguir e, ao conectar, assina o tópico e passa a persistir os eventos. Após a primeira conexão bem-sucedida, uma eventual queda do broker é tratada pela reconexão automática do cliente MQTT (Paho), sem intervalo fixo.

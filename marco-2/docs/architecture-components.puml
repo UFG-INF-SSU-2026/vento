@@ -14,7 +14,7 @@ node "Wokwi (simulador)" {
 
 node "Máquina local" {
   component "Mosquitto\nporta 1883, sem autenticação" as broker
-  component "consumer.py\ndespensa-consumer" as consumer
+  component "Consumer.java\ndespensa-consumer-java" as consumer
   database "logs/events.jsonl" as log
 }
 
@@ -32,7 +32,10 @@ consumer --> consumer : exibe no terminal\ncom cor por estado
 note bottom of consumer
   Falha considerada: broker indisponível
   na inicialização. O consumer tenta
-  reconectar a cada 5 segundos.
+  reconectar a cada 5 segundos. Após
+  conectar, uma queda do broker é
+  tratada pela reconexão automática
+  do cliente MQTT (Paho).
 end note
 
 @enduml

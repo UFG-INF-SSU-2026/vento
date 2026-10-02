@@ -1,23 +1,24 @@
-@startuml architecture-sequence
+@startuml
 title Marco 2: Fluxo de comunicação e condição de falha
 
 participant "ESP32 (Wokwi)" as esp32
 participant "Mosquitto" as broker
-participant "consumer.py" as consumer
+participant "Consumer.java" as consumer
 database "events.jsonl" as log
 
 == Falha: consumer inicia com o broker fora ==
 loop a cada 5 s, até o broker responder
   consumer -> broker : CONNECT
   broker --> consumer : sem resposta
-  note right of consumer : "Broker not reachable.\nRetrying in 5s..."
+  note right of consumer : "[WARN] Broker not reachable.\nRetrying in 5s..."
 end
 
 == Broker no ar ==
-consumer -> broker : CONNECT (despensa-consumer)
+consumer -> broker : CONNECT (despensa-consumer-java)
 broker --> consumer : CONNACK
 consumer -> broker : SUBSCRIBE despensa/pote-cafe-01/telemetria
 broker --> consumer : SUBACK
+note right of consumer : Após esta conexão, uma queda do\nbroker é tratada pela reconexão\nautomática do cliente MQTT (Paho).
 
 == Inicialização do ESP32 ==
 esp32 -> esp32 : conecta ao WiFi Wokwi-GUEST
@@ -33,5 +34,4 @@ loop a cada 1 s
   consumer -> consumer : exibe evento colorido por estado
   consumer -> log : append (1 linha JSON)
 end
-
 @enduml

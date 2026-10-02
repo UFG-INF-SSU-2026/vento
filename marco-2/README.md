@@ -5,13 +5,11 @@ Integrantes: Kelvin de Oliveira e Hugo Santos
 
 ## Visão geral
 
-O Marco 2 valida uma fronteira real de comunicação entre dois componentes do projeto. Um ESP32 simulado no Wokwi monitora o peso de um pote de café e publica eventos via MQTT. Um consumidor Python recebe, exibe e persiste esses eventos.
-
+O Marco 2 valida uma fronteira real de comunicação entre dois componentes do projeto. Um ESP32 simulado no Wokwi monitora o peso de um pote de café e publica eventos via MQTT. Um consumidor Java recebe, exibe e persiste esses eventos.
 ```
-ESP32 (Wokwi) --WiFi--> Mosquitto (broker local, porta 1883) --> Consumer Python
+ESP32 (Wokwi) --WiFi--> Mosquitto (broker local, porta 1883) --> Consumer Java
 ```
-
-O potenciômetro substitui a célula de carga, e o backend do sistema completo ainda não existe. O consumer Python cumpre o papel de consumidor neste marco.
+O potenciômetro substitui a célula de carga, e o backend do sistema completo ainda não existe. O consumer Java cumpre o papel de consumidor neste marco.
 
 ## Componentes e responsabilidades
 
@@ -19,7 +17,7 @@ O potenciômetro substitui a célula de carga, e o backend do sistema completo a
 |---|---|---|
 | `producer/` (ESP32 no Wokwi) | Produtor | Lê o peso (potenciômetro), valida a faixa, executa a máquina de estados (NORMAL, ATENCAO, CRITICO, INVALIDO) com histerese e persistência de 10 s, aciona LEDs e buzzer, sincroniza o horário via SNTP e publica 1 evento JSON por segundo |
 | Mosquitto | Broker (middleware) | Recebe as publicações e as distribui aos assinantes do tópico. Sem autenticação, apenas para desenvolvimento |
-| `consumer/` (Python) | Consumidor | Assina o tópico, exibe cada evento no terminal com cor por estado e grava cada evento em `logs/events.jsonl` (um JSON por linha) |
+| `consumer-java/` (Java) | Consumidor | Assina o tópico, exibe cada evento no terminal com cor por estado e grava cada evento em `logs/events.jsonl` (um JSON por linha) |
 
 ## Decisões de planejamento
 
@@ -35,7 +33,7 @@ O potenciômetro substitui a célula de carga, e o backend do sistema completo a
 
 ## Condição de falha considerada
 
-Consumer iniciado com o broker indisponível: o consumer tenta reconectar a cada 5 segundos até o broker estar no ar. Ao conectar, assina o tópico e passa a persistir os eventos. Veja o passo a passo em [Teste de falha](#teste-de-falha-consumer-sem-broker).
+Consumer iniciado com o broker indisponível: o consumer tenta reconectar a cada 5 segundos até o broker estar no ar. Ao conectar, assina o tópico e passa a persistir os eventos. Após essa primeira conexão, uma eventual queda do broker é tratada pela reconexão automática do cliente MQTT (Paho), sem intervalo fixo. Veja o passo a passo em [Teste de falha](#teste-de-falha-consumer-sem-broker).
 
 ## Arquitetura
 
@@ -43,8 +41,7 @@ O planejamento da integração está representado em dois diagramas PlantUML, ve
 
 ### Diagrama de componentes
 
-Mostra quem participa da integração e qual é a responsabilidade de cada parte. O ESP32 (simulado no Wokwi) lê o peso no potenciômetro, valida a faixa, executa a máquina de estados, aciona LEDs e buzzer, sincroniza o horário via SNTP e publica os eventos. O Mosquitto, na máquina local, recebe as publicações e as distribui aos assinantes do tópico `despensa/pote-cafe-01/telemetria`. O consumer Python assina esse tópico, exibe cada evento no terminal com cor por estado e grava cada evento em `logs/events.jsonl`. O diagrama também indica o QoS 0 da publicação, o acesso ao broker pelo Private Gateway do Wokwi (`host.wokwi.internal`) e a condição de falha considerada.
-
+Mostra quem participa da integração e qual é a responsabilidade de cada parte. O ESP32 (simulado no Wokwi) lê o peso no potenciômetro, valida a faixa, executa a máquina de estados, aciona LEDs e buzzer, sincroniza o horário via SNTP e publica os eventos. O Mosquitto, na máquina local, recebe as publicações e as distribui aos assinantes do tópico `despensa/pote-cafe-01/telemetria`. O consumer Java assina esse tópico, exibe cada evento no terminal com cor por estado e grava cada evento em `logs/events.jsonl`. O diagrama também indica o QoS 0 da publicação, o acesso ao broker pelo Private Gateway do Wokwi (`host.wokwi.internal`) e a condição de falha considerada.
 ![Diagrama de componentes](docs/architecture-components.png)
 
 Fonte: [docs/architecture-components.puml](docs/architecture-components.puml)
@@ -52,7 +49,6 @@ Fonte: [docs/architecture-components.puml](docs/architecture-components.puml)
 ### Diagrama de sequência
 
 Mostra a ordem das mensagens ao longo do tempo. Começa pela condição de falha: o consumer iniciado com o broker fora do ar tenta conectar a cada 5 segundos até obter resposta. Com o broker no ar, o consumer conecta e assina o tópico. Em seguida o ESP32 conecta ao WiFi, sincroniza o horário via SNTP e conecta ao broker. Na operação normal, a cada segundo o ESP32 avalia o estado e publica um evento `estoque.avaliacao`, o broker o entrega ao consumer, e o consumer o exibe e o grava no log.
-
 ![Diagrama de sequência](docs/architecture-sequence.png)
 
 Fonte: [docs/architecture-sequence.puml](docs/architecture-sequence.puml)
@@ -71,9 +67,12 @@ marco-2/
   mosquitto.conf
   helper/
     manual.md
-  consumer/
-    consumer.py
-    requirements.txt
+  consumer-java/
+    src/
+      main/
+        java/
+          Consumer.java
+    pom.xml
   producer/
     platformio.ini
     wokwi.toml
@@ -90,7 +89,8 @@ O repositório completo (`vento`) também contém as Atividades 1 e 2 e as pasta
 |---|---|
 | Sistema operacional | Windows, Linux ou macOS |
 | Git | Para clonar o repositório |
-| Python | 3.8 ou superior, com `pip` |
+| JDK | Java 17 ou superior |
+| Maven | Gerencia dependências e build do consumer (instalação abaixo) |
 | Mosquitto | Broker MQTT (instalação abaixo) |
 | Visual Studio Code | Editor onde o produtor é compilado e simulado |
 | Extensão PlatformIO IDE | Compila o firmware do ESP32 |
@@ -144,23 +144,36 @@ O pacote inicia o Mosquitto como serviço. O último comando o para, para libera
 brew install mosquitto
 ```
 
-### 3. Instalar as dependências do consumer
-
-Sem ambiente virtual (caso use ambiente virtual, é possível que os comandos mudem, neste caso, é de sua responsabilidade adaptar os verbetes afim de que as intalações/execuções não ocorram globalmente e apenas no seu ambiente virtual):
+### 3. Instalar o JDK e o Maven
 
 **Windows:**
 
 ```powershell
-python -m pip install -r consumer\requirements.txt
+winget install Microsoft.OpenJDK.17
+winget install Apache.Maven
 ```
 
-**Linux e macOS:**
+**Linux (Debian/Ubuntu):**
 
 ```bash
-python3 -m pip install -r consumer/requirements.txt
+sudo apt update
+sudo apt install openjdk-17-jdk maven
 ```
 
-Em distribuições Linux recentes, o `pip` pode recusar a instalação global com o erro `externally-managed-environment`. Nesse caso, acrescente `--break-system-packages` ao comando.
+**macOS** (Homebrew):
+
+```bash
+brew install openjdk@17 maven
+```
+
+Confirme as instalações:
+
+```bash
+java -version
+mvn -version
+```
+
+As dependências do consumer (cliente MQTT Paho e biblioteca JSON) ficam declaradas em `consumer-java/pom.xml` e são baixadas automaticamente pelo Maven na primeira execução.
 
 ## Como executar
 
@@ -192,21 +205,15 @@ Deve aparecer `mosquitto version ... running`. Se o comando voltar ao prompt sem
 
 ### Terminal 2: consumer
 
-Abra outro terminal, entre na pasta `marco-2` e execute:
-
-**Windows:**
-
-```powershell
-python .\consumer\consumer.py
-```
-
-**Linux e macOS:**
+Abra outro terminal, entre na pasta `marco-2/consumer-java` e execute:
 
 ```bash
-python3 consumer/consumer.py
+mvn exec:java
 ```
 
-Deve aparecer `Connected to broker`, `Subscribed to 'despensa/pote-cafe-01/telemetria'` e `Waiting for events...`. No terminal do broker aparece a conexão de `despensa-consumer`.
+Na primeira execução, o Maven baixa as dependências e leva alguns minutos.
+
+Deve aparecer `Connected to broker`, `Subscribed to 'despensa/pote-cafe-01/telemetria'` e `Waiting for events...`. No terminal do broker aparece a conexão de `despensa-consumer-java`.
 
 ### VS Code: compilar e iniciar a simulação
 
@@ -267,9 +274,9 @@ Para sair de ATENCAO de volta a NORMAL, o peso precisa passar de 170 g. Para sai
 ## Teste de falha: consumer sem broker
 
 1. Pare tudo com Ctrl+C: o consumer, o broker e a simulação do Wokwi.
-2. Inicie **somente o consumer** (Terminal 2), com o broker desligado. Ele deve repetir, a cada 5 segundos, `Broker not reachable. Retrying in 5s...`.
+2. Inicie **somente o consumer** (Terminal 2), com o broker desligado. Ele deve repetir, a cada 5 segundos, `[WARN] Broker not reachable. Retrying in 5s...`.
 3. Aguarde pelo menos duas tentativas e suba o broker (Terminal 1).
-4. Na tentativa seguinte, o consumer deve mostrar `Connected to broker` e `Subscribed to ...`.
+4. Na tentativa seguinte, o consumer deve mostrar `[INFO] Connected to broker` e `[INFO] Subscribed to ...`.
 5. Inicie a simulação no Wokwi e confirme que os eventos chegam ao consumer e ao log.
 
 ## Encerrando
@@ -280,6 +287,7 @@ Pare a simulação no Wokwi e use Ctrl+C no consumer e no broker.
 
 | Sintoma | Causa provável | O que fazer |
 |---|---|---|
+| Erro de build no Maven (dependência não encontrada) | Sem acesso à internet na primeira execução, ou repositório Maven bloqueado | Verifique a conexão com a internet e rode `mvn exec:java` novamente |
 | Broker volta ao prompt sem saída | Porta 1883 ocupada por outro Mosquitto, ou serviço ativo | Pare o serviço (`Stop-Service mosquitto` no Windows, `sudo systemctl stop mosquitto` no Linux) e rode de novo |
 | Serial do Wokwi mostra `MQTT failed, rc=-2` | O simulador não alcança o broker | Confira `gateway = true` no `producer/wokwi.toml`, o host `host.wokwi.internal` no `main.cpp`, a licença do Wokwi e se o broker está no ar |
 | Broker sem nenhum `PUBLISH` apesar de `MQTT connected` | Payload maior que o buffer do cliente MQTT | Confira `mqttClient.setBufferSize(512)` no `setup()` do `main.cpp` |

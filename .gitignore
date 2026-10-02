@@ -1,5 +1,5 @@
 # Python virtual environment
-marco-02/
+marco_02/
 venv/
 .venv/
 
@@ -17,3 +17,5 @@ logs/
 # OS files
 .DS_Store
 Thumbs.db
+
+.idea/
