@@ -26,7 +26,7 @@ O potenciômetro substitui a célula de carga, e o backend do sistema completo a
 | Mecanismo de comunicação | MQTT (publish/subscribe) | Desacopla produtor e consumidor, é leve e é o protocolo previsto desde a Atividade 2 |
 | Tópico | `despensa/pote-cafe-01/telemetria` | Hierarquia por domínio, entidade e finalidade (telemetria) |
 | QoS | 0 | O evento é telemetria frequente e periódica, e a perda ocasional é tolerável no protótipo |
-| Formato | JSON versionado (`schemaVersion: 1`) | Contrato em [contract.md](contract.md) |
+| Formato | JSON versionado (`schemaVersion: 1`) | Contrato em [contract.md](docs/contract.md) |
 | Identificação do evento | `eventId` = `{deviceId}-{sequence}` | Rastreabilidade e detecção de perda ou repetição |
 | Validação | No ESP32 | O backend não existe neste marco. O ESP32 classifica a leitura e publica com `valid: false` e `state: INVALIDO` |
 | Persistência | Arquivo JSONL | Simples e legível, um evento por linha |
@@ -56,14 +56,13 @@ Fonte: [docs/architecture-sequence.puml](docs/architecture-sequence.puml)
 
 ## Contrato do evento
 
-Campos, tipos, exemplo e regras de estado em [contract.md](contract.md). Versão atual: `1`.
+Campos, tipos, exemplo e regras de estado em [contract.md](docs/contract.md). Versão atual: `1`.
 
 ## Estrutura do Marco 2
 
 ```
 marco-2/
   README.md
-  contract.md
   mosquitto.conf
   helper/
     manual.md
@@ -79,6 +78,14 @@ marco-2/
     diagram.json
     src/
       main.cpp
+   docs/
+   contract.md
+   architecture-components.png
+   architecture-components.puml
+   architecture-sequence.png
+   architecture-sequence.puml
+   
+
 ```
 
 O repositório completo (`vento`) também contém as Atividades 1 e 2 e as pastas da Atividade 3 de cada integrante. Este README trata apenas da pasta `marco-2`.
@@ -269,7 +276,7 @@ No Wokwi, gire o potenciômetro (clique nele e ajuste o controle) e observe o ca
 | Abaixo de 50 g por 10 s (a partir de ATENCAO) | CRITICO, LED vermelho e um bipe do buzzer |
 | Abaixo de 10 g ou acima de 480 g | INVALIDO, todos os LEDs apagados e dois bipes |
 
-Para sair de ATENCAO de volta a NORMAL, o peso precisa passar de 170 g. Para sair de CRITICO para ATENCAO, precisa passar de 70 g (histerese). Regras completas em [contract.md](contract.md).
+Para sair de ATENCAO de volta a NORMAL, o peso precisa passar de 170 g. Para sair de CRITICO para ATENCAO, precisa passar de 70 g (histerese). Regras completas em [contract.md](docs/contract.md).
 
 ## Teste de falha: consumer sem broker
 
