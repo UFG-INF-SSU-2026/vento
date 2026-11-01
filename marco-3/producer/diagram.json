@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "author": "Kelvin",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "wokwi-esp32-devkit-v1", "id": "esp32", "top": 0, "left": 0, "attrs": {} },
+    { "type": "wokwi-potentiometer", "id": "pot1", "top": -80, "left": 200, "attrs": { "value": "50" } },
+    { "type": "wokwi-potentiometer", "id": "pot2", "top": 20, "left": 200, "attrs": { "value": "60" } },
+    { "type": "wokwi-potentiometer", "id": "pot3", "top": 120, "left": 200, "attrs": { "value": "70" } }
+  ],
+  "connections": [
+    ["esp32:TX0", "$serialMonitor:RX", "", []],
+    ["esp32:RX0", "$serialMonitor:TX", "", []],
+
+    ["pot1:VCC", "esp32:3V3", "red", []],
+    ["pot1:GND", "esp32:GND.1", "black", []],
+    ["pot1:SIG", "esp32:D34", "orange", []],
+
+    ["pot2:VCC", "esp32:3V3", "red", []],
+    ["pot2:GND", "esp32:GND.1", "black", []],
+    ["pot2:SIG", "esp32:D35", "blue", []],
+
+    ["pot3:VCC", "esp32:3V3", "red", []],
+    ["pot3:GND", "esp32:GND.2", "black", []],
+    ["pot3:SIG", "esp32:D32", "green", []]
+  ]
+}
