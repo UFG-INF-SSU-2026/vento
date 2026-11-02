@@ -4,9 +4,9 @@
   "editor": "wokwi",
   "parts": [
     { "type": "wokwi-esp32-devkit-v1", "id": "esp32", "top": 0, "left": 0, "attrs": {} },
-    { "type": "wokwi-potentiometer", "id": "pot1", "top": -80, "left": 200, "attrs": { "value": "50" } },
-    { "type": "wokwi-potentiometer", "id": "pot2", "top": 20, "left": 200, "attrs": { "value": "60" } },
-    { "type": "wokwi-potentiometer", "id": "pot3", "top": 120, "left": 200, "attrs": { "value": "70" } }
+    { "type": "wokwi-potentiometer", "id": "pot1", "top": -80, "left": 200, "attrs": { "value": "500" } },
+    { "type": "wokwi-potentiometer", "id": "pot2", "top": 20, "left": 200, "attrs": { "value": "600" } },
+    { "type": "wokwi-potentiometer", "id": "pot3", "top": 120, "left": 200, "attrs": { "value": "700" } }
   ],
   "connections": [
     ["esp32:TX0", "$serialMonitor:RX", "", []],
