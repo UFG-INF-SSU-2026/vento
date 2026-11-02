@@ -1,0 +1,5 @@
+user esp32-kelvin-01
+topic write despensa/+/telemetria
+
+user despensa-consumer-java
+topic read despensa/+/telemetria
