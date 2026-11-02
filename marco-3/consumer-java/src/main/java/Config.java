@@ -1,3 +1,5 @@
+import java.time.ZoneId;
+
 public final class Config {
 
     public static final String BROKER_HOST = "localhost";
@@ -9,6 +11,8 @@ public final class Config {
     public static final int RETRY_DELAY_SECONDS = 5;
     public static final int CONNECTION_TIMEOUT_SECONDS = 10;
     public static final int MAX_SEEN_EVENT_IDS = 10000;
+    public static final int API_PORT = 8080;
+    public static final ZoneId TIME_ZONE = ZoneId.systemDefault();
 
     private Config() {
     }

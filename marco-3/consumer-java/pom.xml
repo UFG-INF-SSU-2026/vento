@@ -23,6 +23,13 @@
             <version>1.2.5</version>
         </dependency>
 
+        <!-- PostgreSQL JDBC driver -->
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <version>42.7.4</version>
+        </dependency>
+
         <!-- JSON parsing -->
         <dependency>
             <groupId>org.json</groupId>

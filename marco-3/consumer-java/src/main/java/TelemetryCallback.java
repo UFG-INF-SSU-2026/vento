@@ -7,6 +7,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.security.GeneralSecurityException;
+import java.sql.SQLException;
 
 /**
  * Handles broker events: re-subscribes after reconnect and processes incoming telemetry.
@@ -16,12 +17,17 @@ public class TelemetryCallback implements MqttCallbackExtended {
     private final MqttClient client;
     private final DuplicateFilter duplicateFilter;
     private final EventLogger eventLogger;
+    private final WeightStore weightStore;
+    private final EventRepository repository;
     private final PayloadDecryptor decryptor = PayloadDecryptor.loadOrExit();
 
-    public TelemetryCallback(MqttClient client, DuplicateFilter duplicateFilter, EventLogger eventLogger) {
+    public TelemetryCallback(MqttClient client, DuplicateFilter duplicateFilter, EventLogger eventLogger,
+                             WeightStore weightStore, EventRepository repository) {
         this.client = client;
         this.duplicateFilter = duplicateFilter;
         this.eventLogger = eventLogger;
+        this.weightStore = weightStore;
+        this.repository = repository;
     }
 
     @Override
@@ -64,6 +70,12 @@ public class TelemetryCallback implements MqttCallbackExtended {
 
             System.out.println(EventFormatter.format(payload));
             eventLogger.persist(raw);
+            try {
+                repository.save(payload);
+            } catch (SQLException e) {
+                System.err.println("[ERROR] Could not save " + eventId + " to the database: " + e.getMessage());
+            }
+            WeightSample.from(payload).ifPresent(weightStore::add);
         } catch (JSONException e) {
             System.err.println("[WARN] Non-JSON on " + topic + ": " + raw);
         }

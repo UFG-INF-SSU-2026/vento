@@ -12,7 +12,8 @@ public final class MqttConnector {
     private MqttConnector() {
     }
 
-    public static MqttClient connectWithRetry(DuplicateFilter duplicateFilter, EventLogger eventLogger) {
+    public static MqttClient connectWithRetry(DuplicateFilter duplicateFilter, EventLogger eventLogger,
+                                             WeightStore weightStore, EventRepository repository) {
         SSLSocketFactory socketFactory = loadSocketFactory();
         int attempt = 0;
         while (true) {
@@ -22,7 +23,7 @@ public final class MqttConnector {
 
                 // the callback is set before connecting, so messages queued by the broker
                 // for this persistent session are not lost when the connection is established
-                client.setCallback(new TelemetryCallback(client, duplicateFilter, eventLogger));
+                client.setCallback(new TelemetryCallback(client, duplicateFilter, eventLogger, weightStore, repository));
 
                 System.out.println("[INFO] Connecting to " + Config.BROKER_HOST + ":" + Config.BROKER_PORT
                         + " (attempt " + attempt + ")...");
