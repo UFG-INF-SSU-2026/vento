@@ -1,0 +1,65 @@
+@startuml architecture-components
+title Marco 3: Arquitetura de componentes
+
+skinparam componentStyle rectangle
+
+node "Wokwi (simulador)" {
+  component "ESP32\nesp32-kelvin-01" as esp32 {
+    [3 potenciômetros (D34, D35 e D32)\nsimulam 3 células de carga] as pots
+    [Máquina de estados por célula\nNORMAL, ATENCAO, CRITICO, INVALIDO] as fsm
+    [Janela de envio de 30 s\núltimo, média, mínimo e máximo] as window
+    [Cifragem AES-256-GCM] as crypto
+    [Cliente MQTT com mTLS e SNTP] as pub
+  }
+}
+
+node "Máquina local" {
+  component "Mosquitto\nporta 8883, mTLS e ACL\npersistência (mosquitto.db)" as broker
+  component "Consumer.java\ndespensa-consumer-java" as consumer {
+    [Cliente MQTT com mTLS\nsessão persistente] as sub
+    [Decifragem e autenticação\nAES-256-GCM] as decrypt
+    [Filtro de duplicatas\neventId, em memória] as dup
+    [Exibição no terminal\ncom cor por estado] as display
+  }
+  database "logs/events.jsonl" as log
+  folder "certs/ (fora do Git)\nCA local, certificados e chave do conteúdo" as certs
+}
+
+cloud "pool.ntp.org" as ntp
+
+pots --> fsm : peso (g)\n1 leitura por segundo
+fsm --> window : leitura e estado
+window --> crypto : resumo JSON\nWINDOW_SUMMARY a cada 30 s\nSTATE_CHANGE a cada mudança de estado
+crypto --> pub : iv + conteúdo cifrado + etiqueta
+pub --> ntp : SNTP\n(windowStart e windowEnd)
+pub --> broker : PUBLISH, QoS 1\ndespensa/{entityId}/telemetria\nTLS 1.2 com certificado de cliente\nvia host.wokwi.internal (Private Gateway)
+broker --> sub : despensa/+/telemetria, QoS 1\nTLS 1.2 com certificado de cliente
+sub --> decrypt : bytes cifrados
+decrypt --> dup : JSON do evento
+dup --> display : evento novo
+dup --> log : 1 evento JSON por linha
+
+certs ..> esp32 : CA, certificado, chave\ne chave do conteúdo (certs.h)
+certs ..> broker : CA, certificado e chave do broker
+certs ..> consumer : keystore, CA e chave do conteúdo
+
+note bottom of broker
+  O broker autentica cada cliente pelo
+  certificado e aplica a ACL:
+  esp32-kelvin-01 só publica e
+  despensa-consumer-java só assina.
+  Ele não enxerga o JSON, só bytes cifrados.
+end note
+
+note bottom of consumer
+  Falhas consideradas:
+  1. Broker indisponível na inicialização:
+     o consumer tenta reconectar a cada 5 s.
+  2. Consumer fora do ar com o ESP32
+     publicando: a sessão persistente
+     (QoS 1) guarda as mensagens no broker
+     e as entrega na volta. Reentregas são
+     descartadas pelo filtro de duplicatas.
+end note
+
+@enduml
