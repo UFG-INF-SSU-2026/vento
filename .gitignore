@@ -34,4 +34,4 @@ consumer.properties
 mosquitto.db
 
 
- marco-3/consumer-java/target/
+target/
