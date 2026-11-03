@@ -1,1 +1,2 @@
+# Shell scripts run on Linux (including inside the Docker container) and must keep LF line endings
 *.sh text eol=lf

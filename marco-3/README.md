@@ -128,16 +128,22 @@ marco-3/
     pom.xml
     src/
       main/
-        java/
-          Consumer.java
+        java/com/despensa/consumer/
+          ConsumerApplication.java      Aplicação Spring Boot
           Config.java
-          MqttConnector.java
-          TelemetryCallback.java
-          TlsSocketFactoryProvider.java
-          PayloadDecryptor.java
-          DuplicateFilter.java
-          EventFormatter.java
-          EventLogger.java
+          mqtt/                         MqttIngest, TelemetryCallback, TlsSocketFactoryProvider,
+                                        PayloadDecryptor, DuplicateFilter, EventFormatter
+          store/                        EventRepository (JDBC), EventLogger, WeightStore, WeightSample,
+                                        ConsumptionCalculator, HistoryLoader
+          security/                     SecurityConfig (Spring Security), LoginThrottle, LoginThrottleFilter,
+                                        LoginAttemptListener, HashPasswordTool
+          web/                          CellsController, SessionController, StreamController, StreamBroadcaster
+        resources/
+          application.properties
+          static/                       index.html, dashboard.css, dashboard.js
+      test/                             Testes de segurança (MockMvc) e do cálculo de consumo
+  db/init/                              Schema e usuário de banco (executados na criação do container)
+  docker-compose.yml                    PostgreSQL
   producer/
     platformio.ini
     wokwi.toml
@@ -272,6 +278,7 @@ O script cria:
 | `certs/broker.crt` e `certs/broker.key` | Certificado do broker (válido para `host.wokwi.internal`, `localhost` e `127.0.0.1`) |
 | `certs/esp32.crt` e `certs/esp32.key` | Certificado do ESP32 (identidade `esp32-kelvin-01`) |
 | `certs/consumer.crt`, `certs/consumer.key` e `certs/consumer.p12` | Certificado do consumer (identidade `despensa-consumer-java`) e o keystore usado pelo Java |
+| `certs/api.crt`, `certs/api.key` e `certs/api.p12` | Certificado HTTPS do dashboard e da API (válido para `localhost`, `127.0.0.1` e `::1`) e o keystore usado pelo Java |
 | `certs/payload.key` | Chave de 256 bits usada para cifrar e decifrar o conteúdo |
 | `producer/src/certs.h` | Cabeçalho com a CA, o certificado e a chave do ESP32 e a chave do conteúdo, para o firmware |
 
@@ -330,10 +337,12 @@ Deve aparecer `Opening ipv4 listen socket on port 8883` e `mosquitto version ...
 Entre na pasta `marco-3/consumer-java` e execute:
 
 ```bash
-mvn compile exec:java
+mvn spring-boot:run
 ```
 
-Deve aparecer `Connected to broker localhost:8883`, `Subscribed to 'despensa/+/telemetria' (QoS 1)` e `Waiting for events...`. No terminal do broker aparece a conexão de `despensa-consumer-java`.
+O consumer é uma aplicação Spring Boot. Deve aparecer `Tomcat started on port 8080 (https)`, `Connected to broker localhost:8883`, `Subscribed to 'despensa/+/telemetria' (QoS 1)` e `Waiting for events...`. No terminal do broker aparece a conexão de `despensa-consumer-java`. O banco precisa estar no ar antes (veja [Banco de dados](#banco-de-dados-postgresql-no-docker)).
+
+Para gerar um jar executável: `mvn package` e depois `java -jar target/consumer.jar`, sempre a partir da pasta `consumer-java`.
 
 ### VS Code: compilar e iniciar a simulação
 
@@ -350,6 +359,121 @@ O resultado deve terminar em `SUCCESS`.
 
 1. Inicie a simulação: pressione F1 e execute `Wokwi: Start Simulator`.
 
+
+## Banco de dados (PostgreSQL no Docker)
+
+O consumer grava cada evento na tabela `telemetry_events` (schema em [db/init/001-schema.sql](db/init/001-schema.sql)). O `eventId` é a chave primária, então uma mensagem reentregue ou reprocessada é ignorada pelo banco, o que também protege contra duplicatas depois de reiniciar o consumer.
+
+Pré-requisito: Docker com Docker Compose. Na pasta `marco-3`:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Troque `change-me` em `POSTGRES_PASSWORD` por uma senha sua. O `.env` não vai para o Git. Depois suba o banco **antes do consumer**:
+
+```powershell
+docker compose up -d
+```
+
+No `consumer-java/consumer.properties`, preencha `db.url`, `db.user` e `db.password` com `APP_DB_USER` e `APP_DB_PASSWORD` do `.env` (o `consumer.example.properties` traz o modelo). O consumer usa o usuário `vento_app`, que só consegue `SELECT` e `INSERT` na tabela de eventos (veja [Segurança do backend](#segurança-do-backend-api-e-banco)). A porta no host é a `5436`, para não colidir com outros Postgres locais. O banco escuta só em `127.0.0.1`.
+
+Ao iniciar, o consumer importa o que houver em `logs/events.jsonl` (sem repetir o que já está no banco) e recarrega o histórico do banco. O `events.jsonl` continua sendo gravado como cópia de segurança: se uma gravação no banco falhar, o evento é recuperado na próxima partida.
+
+| Comando | O que faz |
+|---|---|
+| `docker compose ps` | Mostra o estado do banco |
+| `docker compose stop` | Para o banco, mantendo os dados |
+| `docker compose down -v` | Apaga o banco e os dados (o schema é recriado na próxima subida) |
+| `docker exec -it vento-postgres psql -U vento -d vento` | Abre o console SQL |
+
+## API e dashboard do backend
+
+O consumer também sobe um servidor **HTTPS** em `https://localhost:8080/`, acessível só na máquina local e protegido por login. Ao iniciar, ele recarrega o histórico do banco.
+
+| Rota | Login | Descrição |
+|---|---|---|
+| `/` | Não | Página (login, peso atual de cada célula ao vivo e consumo diário dos últimos 7 dias). Não contém dados |
+| `POST /api/login` | Não | Corpo JSON `{"username","password"}`. Cria a sessão (cookie) |
+| `POST /api/logout` | Sim | Encerra a sessão e fecha os streams dela |
+| `GET /api/session` | Sim | Responde 200 se a sessão é válida |
+| `GET /api/cells` | Sim | Última leitura de cada célula: peso, média, estado e horário |
+| `GET /api/cells/{entityId}/consumption/daily?days=7` | Sim | Consumo por dia (1 a 90 dias, padrão 7), do mais antigo ao de hoje |
+| `GET /api/stream` | Sim | Stream SSE (`event: weight`) com cada novo evento recebido |
+
+**Consumo diário:** soma das quedas de peso entre leituras válidas consecutivas (`lastValue`) da célula. Aumentos de peso são reabastecimentos e aparecem à parte em `refilledGrams`, sem abater do consumo. Janelas inválidas são ignoradas. Os dias seguem o fuso horário da máquina.
+
+**Peso em tempo real:** o ESP32 publica um resumo a cada 30 s e um evento a cada mudança de estado, então o peso na tela se atualiza nesses momentos, não a cada segundo.
+
+## Segurança do backend (API e banco)
+
+O broker e as mensagens já são protegidos por mTLS, ACL e AES-GCM (veja [Segurança](#segurança)). Esta seção cobre o que o consumer expõe: a API e o banco.
+
+| Proteção | Como funciona |
+|---|---|
+A segurança da API usa **Spring Security** (configuração em [SecurityConfig.java](consumer-java/src/main/java/com/despensa/consumer/security/SecurityConfig.java)).
+
+| Proteção | Como funciona |
+|---|---|
+| HTTPS | O Tomcat embutido usa o certificado `certs/api.p12`, assinado pela CA do projeto (TLS 1.2 e 1.3). HTTP puro é recusado |
+| Só na máquina local | O servidor escuta em `127.0.0.1`. O `StrictHttpFirewall` do Spring Security recusa (400) qualquer `Host` que não seja `localhost`, `127.0.0.1` ou `[::1]` (DNS rebinding) e qualquer método fora de GET, HEAD e POST, além de caminhos suspeitos |
+| Login | Formulário em `POST /api/login`. A senha é guardada como hash bcrypt (`{bcrypt}...`, via `DelegatingPasswordEncoder`) em `api.password.hash`, nunca em texto. Usuário inexistente e senha errada recebem a mesma resposta (401) |
+| Sessão | Sessão no servidor (cookie `__Host-JSESSIONID`: `Secure`, `HttpOnly`, `SameSite=Strict`). O ID é trocado no login (proteção contra fixação de sessão). Dura 8 h e termina no logout |
+| Força bruta | 5 falhas de login em 15 min bloqueiam o endereço por 15 min (resposta 429), mesmo com a senha certa |
+| CSRF | Token do Spring Security em todo `POST`: a página pede o token em `GET /api/csrf` e o envia no cabeçalho `X-CSRF-TOKEN`. Sem ele, o `POST` é recusado, mesmo com a senha certa. O token é renovado no login. Soma-se o `SameSite=Strict` do cookie |
+| Cabeçalhos | CSP restritiva (sem scripts ou estilos inline), `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: no-referrer`, `Cross-Origin-Resource-Policy`, HSTS e `Cache-Control: no-store` |
+| Acesso | Só a página, o CSS, o JS e o `GET /api/csrf` são públicos, e nenhum deles traz dados. Todo o resto exige login e responde 401 sem sessão (nunca redireciona). Não existe página de login gerada pelo Spring |
+| Streams ao vivo | Cada stream SSE pertence a uma sessão e é fechado no logout ou quando a sessão expira. No máximo 20 abertos |
+| Entradas | `days` limitado a 90, ids de célula só com letras, números, `_` e `-`, cabeçalhos e formulários com tamanho máximo, mensagens de erro sem detalhes internos, sem cabeçalho `Server` |
+| Banco | O consumer usa o usuário `vento_app`, só com `SELECT` e `INSERT`. Ele não consegue apagar, alterar ou criar tabelas. As consultas usam parâmetros do JDBC (`JdbcTemplate`) |
+
+### Configurar
+
+1. **Certificado da API.** Quem gerou os certificados antes desta versão não precisa regerar tudo (isso exigiria recompilar o firmware). Basta, na pasta `marco-3`:
+
+```powershell
+.\generate-certs.cmd --api-only
+```
+
+2. **Usuário do banco.** O `.env` precisa de `APP_DB_USER` e `APP_DB_PASSWORD` (veja `.env.example`). Em um banco novo, o script `db/init/002-app-role.sh` cria o usuário sozinho. Em um banco que já existe, rode uma vez depois de `docker compose up -d`:
+
+```powershell
+docker exec vento-postgres sh /docker-entrypoint-initdb.d/002-app-role.sh
+```
+
+3. **Login do dashboard.** Gere o hash bcrypt da sua senha (de 10 a 72 caracteres) em `consumer-java`:
+
+```powershell
+mvn -q compile exec:java "-Dexec.mainClass=com.despensa.consumer.security.HashPasswordTool"
+```
+
+Digite a senha e copie a linha `api.password.hash={bcrypt}...` para o `consumer.properties`, junto com `api.user`, `api.tls.keystore.path` e `api.tls.keystore.password` (modelo em `consumer.example.properties`). Reinicie o consumer. Se for colar a senha por um pipe no PowerShell 5.1, atenção: ele acrescenta um BOM ao texto, e o hash sairia errado. Digite a senha direto no prompt.
+
+### Confiar na CA no navegador
+
+Como a CA é local, o navegador avisa que o certificado não é confiável. Você pode seguir mesmo assim ou instalar a CA na sua conta de usuário do Windows (o Windows pede confirmação):
+
+```powershell
+certutil -user -addstore Root certs\ca.crt
+```
+
+Faça isso só no seu computador de desenvolvimento, e remova a CA do repositório de certificados se ela vazar.
+
+### Testar a segurança da API
+
+Com o consumer rodando, na pasta `marco-3` (PowerShell):
+
+```powershell
+curl.exe -s --ssl-no-revoke --cacert certs\ca.crt -o NUL -w "%{http_code}" https://localhost:8080/api/cells
+```
+
+Esperado: `401`. Com `-H "Host: evil.example:8080"` em `/`, esperado `400`. Um `POST` em `/api/logout` com sessão, mas sem o cabeçalho `X-CSRF-TOKEN`, retorna `403`.
+
+Os testes automatizados da cadeia de segurança (login, CSRF, sessão, bloqueio, firewall e cabeçalhos) rodam sem precisar do broker nem do banco, na pasta `consumer-java`:
+
+```powershell
+mvn test
+```
 
 ## Testando o comportamento
 
@@ -415,7 +539,7 @@ Esperado no consumer: `[WARN] Message discarded on despensa/pote-teste/telemetri
 ### 6. O consumer não sobe sem o keystore
 
 1. Pare o consumer e renomeie `certs/consumer.p12`.
-2. Rode `mvn compile exec:java`.
+2. Rode `mvn spring-boot:run`.
 3. Esperado: `[ERROR] TLS setup failed: File not found ...` e o consumer encerra.
 4. Volte o nome do arquivo.
 
@@ -460,6 +584,9 @@ Este é um protótipo acadêmico. As limitações abaixo estão documentadas par
 | CA local e certificados sem ciclo de vida | A CA é criada localmente e só serve para desenvolvimento. Os certificados valem 365 dias, e depois disso as conexões falham. Não há renovação automática, e não há revogação: um certificado vazado continua aceito até expirar. O Mosquitto permite uma lista de revogação (CRL), que não foi configurada |
 | Senha do keystore de desenvolvimento | O `consumer.p12` usa a senha `changeit`. Em produção, a senha deve ser secreta e vir de um cofre de segredos |
 | Nome do dispositivo ligado a três lugares | `esp32-kelvin-01` aparece no `DEVICE_ID` do firmware, no nome comum do certificado do ESP32 e no `acl.txt`. Para vários ESP32, é preciso um certificado e uma entrada de ACL por dispositivo, e o script atual gera um só |
+| Login do dashboard simples | Há um único usuário (`InMemoryUserDetailsManager`), sem papéis, sem segundo fator e sem troca de senha pela tela. Os bloqueios e as sessões ficam em memória e se perdem ao reiniciar. Como o endereço de origem é sempre `127.0.0.1`, 5 falhas bloqueiam o login de todos na máquina por 15 min. Evolução: usuários no banco (`JdbcUserDetailsManager`), papéis, 2FA e sessões compartilhadas (Spring Session) |
+| Dados em repouso sem criptografia | O `logs/events.jsonl` guarda os eventos em texto claro, e o volume do PostgreSQL não é criptografado. Evolução: criptografia de disco e remoção do arquivo JSONL quando o banco for a única fonte |
+| Senhas locais em arquivos | `.env`, `consumer.properties` e `api-credentials.txt` guardam segredos em texto, só com proteção do sistema de arquivos (e fora do Git). Evolução: cofre de segredos |
 | O broker ainda enxerga metadados | O conteúdo é cifrado, mas o broker vê o tópico, o tamanho e o horário de cada mensagem |
 
 ### Evolução prevista (firmware e backend)
@@ -494,8 +621,11 @@ Itens previstos na Atividade 2 ou identificados durante o Marco 3, não implemen
 
 | Sintoma | Causa provável | O que fazer |
 |---|---|---|
-| Erro de build no Maven (dependência não encontrada) | Sem acesso à internet na primeira execução | Verifique a conexão e rode `mvn compile exec:java` novamente |
-| Consumer mostra a porta antiga ou o comportamento antigo | O `exec:java` sozinho não recompila | Use `mvn compile exec:java` |
+| Erro de build no Maven (dependência não encontrada) | Sem acesso à internet na primeira execução | Verifique a conexão e rode `mvn spring-boot:run` novamente |
+| Consumer não sobe: `Failed to configure a DataSource` ou erro de conexão com o banco | O banco não está no ar, ou `db.*` está errado no `consumer.properties` | Rode `docker compose up -d` e confira `db.url`, `db.user` e `db.password` |
+| Consumer não sobe: `Could not resolve placeholder 'api.user'` (ou outra chave `api.*`, `db.*`) | Falta uma chave no `consumer.properties` | Compare com o `consumer.example.properties` |
+| Login do dashboard sempre recusa | O `api.password.hash` não é um hash `{bcrypt}` válido, ou foi gerado com BOM | Gere de novo com o `HashPasswordTool`, digitando a senha no prompt |
+| `POST` do dashboard retorna 401 ou 403 | Token CSRF ausente ou sessão expirada | Recarregue a página e entre de novo |
 | Consumer: `Configuration file not found ... consumer.properties` | O arquivo local não foi criado | Copie o `consumer.example.properties` (passo 5 da instalação) |
 | Consumer: `File not found for 'tls.keystore.path'` | Os certificados não foram gerados | Rode o script de certificados (passo 4 da instalação) |
 | Consumer: `keystore password was incorrect` | A senha do `consumer.properties` não é a do script | Use `changeit` ou ajuste a senha |

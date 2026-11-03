@@ -35,3 +35,8 @@ mosquitto.db
 
 
 target/
+# Local Postgres credentials
+.env
+
+# Initial dashboard login (plaintext, local only)
+api-credentials.txt

@@ -19,7 +19,7 @@ A versão 1 permanece documentada na pasta `marco-2` e não foi alterada.
 | Formato | JSON, UTF-8, um evento por mensagem, uma mensagem por célula |
 | Frequência | 1 resumo a cada 30 s por célula, mais 1 evento a cada mudança de estado |
 | Produtor | ESP32 (`esp32-kelvin-01`), com 3 células (`pote-cafe-01`, `pote-cafe-02`, `pote-cafe-03`) |
-| Consumidor | `Consumer.java` (exibe, descarta duplicatas e persiste em `logs/events.jsonl`) |
+| Consumidor | `consumer-java` (aplicação Spring Boot: exibe, descarta duplicatas, grava no PostgreSQL e em `logs/events.jsonl`, e expõe a API do dashboard) |
 
 A segurança (mTLS e conteúdo cifrado) é uma etapa posterior e não faz parte deste contrato. Quando for implementada, o conteúdo desta mensagem será o texto claro antes da cifragem.
 
@@ -168,7 +168,7 @@ O `sequence` volta a 1 quando o ESP32 reinicia. Para que isso não gere colisão
 | Validação de faixa | Backend descarta valor inválido | ESP32 classifica e publica | ESP32 classifica e publica (conta em `invalidCount`) |
 | Duplicidade | Backend (`deviceId` + `sequence`) | Não implementado | Consumidor, por `eventId` com `bootId` |
 | Eventos atrasados (`late-events`) | Backend | Não implementado | Não implementado |
-| Consumidor | Backend Spring Boot + PostgreSQL | `Consumer.java` | `Consumer.java` (estado da janela de consumo fica para o backend) |
+| Consumidor | Backend Spring Boot + PostgreSQL | Consumer Java simples | `consumer-java` em Spring Boot com PostgreSQL, Spring Security e consumo diário (a janela deslizante de 7 dias e a previsão de término ficam para o backend completo) |
 | QoS | 1 | 0 | 1, com sessão persistente |
 | Buffer offline no ESP32 | Memória flash | Não implementado | Não implementado |
 | Timestamp | ISO 8601 UTC | ISO 8601 UTC via SNTP | ISO 8601 UTC via SNTP, em `windowStart` e `windowEnd` |
@@ -192,5 +192,5 @@ A janela de envio do ESP32 (30 s) não substitui a janela de consumo deslizante 
 
 ## Condições de falha consideradas
 
-1. **Consumidor iniciado com o broker indisponível:** o `Consumer.java` tenta reconectar a cada 5 segundos até conseguir. Ao conectar, assina o tópico e passa a persistir os eventos. Após a primeira conexão, uma queda do broker é tratada pela reconexão automática do cliente Paho.
+1. **Consumidor iniciado com o broker indisponível:** o consumer tenta reconectar a cada 5 segundos até conseguir. Ao conectar, assina o tópico e passa a persistir os eventos. Após a primeira conexão, uma queda do broker é tratada pela reconexão automática do cliente Paho.
 2. **Consumidor fora do ar com o ESP32 publicando:** como a sessão é persistente e o QoS é 1, o broker guarda as mensagens e as entrega quando o consumidor volta. Mensagens reentregues são descartadas pela regra de duplicata, caso já tenham sido processadas.

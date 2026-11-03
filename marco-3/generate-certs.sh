@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Generates the local CA and the certificates used by the broker, the ESP32 and the consumer.
+# Generates the local CA and the certificates used by the broker, the ESP32, the consumer and the dashboard/API.
+# Usage: bash generate-certs.sh [--force | --api-only]
 
 set -euo pipefail
 
@@ -16,14 +17,20 @@ if ! command -v openssl >/dev/null 2>&1; then
   exit 1
 fi
 
-if [ -d "$CERTS_DIR" ]; then
-  if [ "${1:-}" != "--force" ]; then
-    echo "The certs folder already exists. Run with --force to regenerate everything." >&2
-    exit 1
+if [ "${1:-}" != "--api-only" ]; then
+  if [ -d "$CERTS_DIR" ]; then
+    if [ "${1:-}" != "--force" ]; then
+      echo "The certs folder already exists. Run with --force to regenerate everything," >&2
+      echo "or with --api-only to add only the dashboard/API certificate to the existing CA." >&2
+      exit 1
+    fi
+    rm -rf "$CERTS_DIR"
   fi
-  rm -rf "$CERTS_DIR"
+  mkdir -p "$CERTS_DIR"
+elif [ ! -f "$CERTS_DIR/ca.key" ] || [ ! -f "$CERTS_DIR/ca.crt" ]; then
+  echo "No CA found in $CERTS_DIR. Run without arguments first." >&2
+  exit 1
 fi
-mkdir -p "$CERTS_DIR"
 
 # all openssl commands use relative file names from here on, so they work
 # with native Windows builds of openssl that do not understand /d/... paths
@@ -46,6 +53,26 @@ new_signed_certificate() {
   rm -f "$name.csr" "$name.ext"
 }
 
+# certificate and keystore of the dashboard/API HTTPS server (signed by the same CA)
+generate_api_certificate() {
+  new_signed_certificate "api" "localhost" \
+    "subjectAltName=DNS:localhost,IP:127.0.0.1,IP:0:0:0:0:0:0:0:1" \
+    "extendedKeyUsage=serverAuth"
+  openssl pkcs12 -export \
+    -in api.crt -inkey api.key \
+    -certfile ca.crt \
+    -out api.p12 -passout "pass:$P12_PASSWORD"
+}
+
+# --api-only keeps the existing CA and certificates (so the ESP32 firmware does not need to be rebuilt)
+if [ "${1:-}" = "--api-only" ]; then
+  cd "$CERTS_DIR"
+  generate_api_certificate
+  echo
+  echo "API certificate generated in $CERTS_DIR (api.crt, api.key, api.p12)"
+  exit 0
+fi
+
 # 1. certificate authority
 openssl genrsa -out ca.key 2048
 openssl req -x509 -new -nodes -key ca.key -sha256 -days "$DAYS" \
@@ -66,6 +93,9 @@ new_signed_certificate "esp32" "esp32-kelvin-01" \
 # 4. consumer client (the common name is the identity used by the broker ACL)
 new_signed_certificate "consumer" "despensa-consumer-java" \
   "extendedKeyUsage=clientAuth"
+
+# 4b. dashboard/API HTTPS server of the consumer
+generate_api_certificate
 
 # 5. keystore for the Java consumer (certificate + private key + CA)
 openssl pkcs12 -export \

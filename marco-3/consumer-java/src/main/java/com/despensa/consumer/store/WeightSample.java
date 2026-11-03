@@ -1,3 +1,5 @@
+package com.despensa.consumer.store;
+
 import org.json.JSONObject;
 
 import java.time.Instant;
@@ -25,16 +27,5 @@ public record WeightSample(String entityId, Instant at, Integer lastValue, Doubl
         } catch (DateTimeParseException e) {
             return Optional.empty();
         }
-    }
-
-    public JSONObject toJson() {
-        return new JSONObject()
-                .put("entityId", entityId)
-                .put("at", at.toString())
-                .put("lastValue", lastValue == null ? JSONObject.NULL : lastValue)
-                .put("avgValue", avgValue == null ? JSONObject.NULL : avgValue)
-                .put("state", state)
-                .put("reason", reason)
-                .put("unit", "g");
     }
 }

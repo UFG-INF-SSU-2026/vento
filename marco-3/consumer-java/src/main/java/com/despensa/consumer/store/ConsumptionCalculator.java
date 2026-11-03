@@ -1,8 +1,8 @@
-import org.json.JSONArray;
-import org.json.JSONObject;
+package com.despensa.consumer.store;
 
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -17,7 +17,7 @@ public final class ConsumptionCalculator {
     }
 
     /** Returns one entry per day, oldest first, ending today, including days with no data. */
-    public static JSONArray daily(List<WeightSample> history, ZoneId zone, int days) {
+    public static List<DailyConsumption> daily(List<WeightSample> history, ZoneId zone, int days) {
         LocalDate today = LocalDate.now(zone);
         Map<LocalDate, int[]> byDay = new TreeMap<>(); // [consumed, refilled, readings]
         for (int i = 0; i < days; i++) {
@@ -37,12 +37,8 @@ public final class ConsumptionCalculator {
             previous = sample;
         }
 
-        JSONArray result = new JSONArray();
-        byDay.forEach((date, v) -> result.put(new JSONObject()
-                .put("date", date.toString())
-                .put("consumedGrams", v[0])
-                .put("refilledGrams", v[1])
-                .put("readings", v[2])));
+        List<DailyConsumption> result = new ArrayList<>();
+        byDay.forEach((date, v) -> result.add(new DailyConsumption(date, v[0], v[1], v[2])));
         return result;
     }
 }

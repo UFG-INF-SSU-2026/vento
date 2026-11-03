@@ -1,3 +1,8 @@
+package com.despensa.consumer.store;
+
+import com.despensa.consumer.mqtt.DuplicateFilter;
+import org.springframework.stereotype.Component;
+
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -9,6 +14,7 @@ import java.util.function.Consumer;
 /**
  * In-memory history of weight readings per cell, rebuilt from the database at startup.
  */
+@Component
 public class WeightStore {
 
     private final Map<String, List<WeightSample>> historyByCell = new TreeMap<>();
@@ -34,10 +40,6 @@ public class WeightStore {
         listeners.add(listener);
     }
 
-    public void removeListener(Consumer<WeightSample> listener) {
-        listeners.remove(listener);
-    }
-
     /** Most recent sample of each cell, ordered by cell id. */
     public synchronized List<WeightSample> latestPerCell() {
         List<WeightSample> latest = new ArrayList<>();
@@ -51,13 +53,12 @@ public class WeightStore {
         return new ArrayList<>(historyByCell.getOrDefault(entityId, List.of()));
     }
 
-    private synchronized WeightSample insert(WeightSample sample) {
+    private synchronized void insert(WeightSample sample) {
         List<WeightSample> history = historyByCell.computeIfAbsent(sample.entityId(), id -> new ArrayList<>());
         history.add(sample);
         // QoS 1 redelivery after an outage can bring events out of order
         if (history.size() > 1 && history.get(history.size() - 2).at().isAfter(sample.at())) {
             history.sort(Comparator.comparing(WeightSample::at));
         }
-        return sample;
     }
 }

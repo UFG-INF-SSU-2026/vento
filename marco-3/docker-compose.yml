@@ -7,6 +7,9 @@ services:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      # least-privilege role created by db/init/002-app-role.sh (the consumer uses this one)
+      APP_DB_USER: ${APP_DB_USER}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
     ports:
       # loopback only: the database is not exposed to the network
       - "127.0.0.1:${POSTGRES_PORT}:5432"
