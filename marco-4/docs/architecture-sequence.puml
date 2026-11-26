@@ -1,0 +1,64 @@
+@startuml
+title Marco 3: Fluxo de comunicação, segurança e condições de falha
+
+participant "ESP32 (Wokwi)" as esp32
+participant "Mosquitto" as broker
+participant "Consumer.java" as consumer
+database "events.jsonl" as log
+
+== Falha 1: consumer inicia com o broker fora ==
+loop a cada 5 s, até o broker responder
+  consumer -> broker : CONNECT (TLS)
+  broker --> consumer : sem resposta
+  note right of consumer : "[WARN] Broker not reachable.\nRetrying in 5s..."
+end
+
+== Conexão do consumer (mTLS) ==
+consumer -> broker : handshake TLS com certificado de cliente
+broker -> broker : valida o certificado na CA local\nidentidade: despensa-consumer-java
+broker --> consumer : certificado do broker\nvalidado pelo consumer
+consumer -> broker : CONNECT (sessão persistente)
+broker --> consumer : CONNACK
+consumer -> broker : SUBSCRIBE despensa/+/telemetria (QoS 1)
+broker -> broker : confere a ACL (leitura permitida)
+broker --> consumer : SUBACK
+note over broker : Sem certificado válido\na conexão é recusada.
+
+== Inicialização do ESP32 ==
+esp32 -> esp32 : conecta ao WiFi Wokwi-GUEST
+esp32 -> esp32 : sincroniza o horário via SNTP\nnecessário para validar os certificados
+esp32 -> esp32 : sorteia o bootId
+esp32 -> broker : handshake TLS com certificado de cliente\nvia host.wokwi.internal
+broker -> broker : valida o certificado\nidentidade: esp32-kelvin-01
+broker --> esp32 : CONNACK
+
+== Operação ==
+loop a cada 1 s, para cada uma das 3 células
+  esp32 -> esp32 : lê o peso, valida e atualiza o estado\nacumula a leitura na janela
+end
+
+alt a janela de 30 s fechou (WINDOW_SUMMARY) ou o estado mudou (STATE_CHANGE)
+  esp32 -> esp32 : monta o resumo JSON e cifra (AES-256-GCM)
+  esp32 -> broker : PUBLISH despensa/{entityId}/telemetria (QoS 1)\nconteúdo cifrado
+  broker -> broker : confere a ACL (escrita permitida)\nnão lê o conteúdo
+  broker --> esp32 : PUBACK
+  broker -> consumer : PUBLISH (QoS 1)
+  consumer -> consumer : decifra e autentica
+  alt falha ao decifrar ou autenticar
+    consumer -> consumer : descarta com aviso
+  else eventId já recebido
+    consumer -> consumer : descarta como duplicata
+  else evento novo
+    consumer -> consumer : exibe no terminal
+    consumer -> log : append (1 linha JSON)
+  end
+  consumer --> broker : PUBACK
+end
+
+== Falha 2: consumer fora do ar com o ESP32 publicando ==
+esp32 -> broker : PUBLISH (QoS 1)
+broker -> broker : guarda a mensagem na fila\nda sessão persistente
+consumer -> broker : reconecta
+broker -> consumer : entrega as mensagens da fila
+consumer -> consumer : descarta as duplicatas pelo eventId
+@enduml
