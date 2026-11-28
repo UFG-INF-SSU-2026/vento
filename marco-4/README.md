@@ -72,61 +72,108 @@ No arquivo, preencha:
 
 ## Como executar
 
-Ordem: **banco, broker, consumer e producer**.
+Escolha **uma** das opções. Não use as duas ao mesmo tempo, porque disputam as mesmas portas. Comandos em PowerShell, dentro de `marco-4`.
 
-### Banco (necessário para o consumer)
+| Opção | Quando usar | O que instalar |
+|---|---|---|
+| 1. Docker (recomendada) | Subir de forma rápida | Docker Desktop |
+| 2. Manual | Rodar cada parte na máquina, sem Docker | JDK 17+, Maven, Mosquitto, PostgreSQL 16 e Git for Windows |
+
+Nas duas, o ESP32 exige VS Code com PlatformIO e Wokwi.
+
+### Opção 1: com Docker
+
+**Subir banco, broker e backend** (certificados e configuração são gerados automaticamente):
 
 ```powershell
-docker compose up -d
-docker compose ps
+docker compose up --build -d
+docker compose ps -a
+docker compose logs -f consumer
 ```
 
-Se houver conflito com o nome `vento-postgres` (contêiner de outro marco):
+**Subir o ESP32:** veja [ESP32](#esp32-nas-duas-opções).
+
+**Login da API:** `admin` / `vento-teste-2026` (somente para testes).
+
+**Encerrar:** `docker compose down`
+
+Detalhes em [docs/implantacao.md](docs/implantacao.md).
+
+### Opção 2: manual, sem Docker
+
+#### 1. Certificados
 
 ```powershell
-docker stop vento-postgres
-docker rm vento-postgres
+.\generate-certs.cmd
 ```
 
-### Broker (terminal 1)
+Se a pasta `certs` já existir, pule este passo.
+
+#### 2. Banco (PostgreSQL instalado na máquina, só na primeira vez)
+
+```powershell
+winget install PostgreSQL.PostgreSQL.16
+$psql = "C:\Program Files\PostgreSQL\16\bin\psql.exe"
+& $psql -U postgres -c "CREATE DATABASE vento;"
+& $psql -U postgres -d vento -f db\init\001-schema.sql
+& $psql -U postgres -d vento -c "CREATE ROLE vento_app LOGIN PASSWORD 'TesteApp2026';"
+& $psql -U postgres -d vento -c "GRANT SELECT, INSERT ON telemetry_events TO vento_app;"
+```
+
+O `psql` pede a senha do usuário `postgres`, definida na instalação.
+
+#### 3. Configuração do backend (só na primeira vez)
+
+```powershell
+Copy-Item .\consumer-java\consumer.example.properties .\consumer-java\consumer.properties
+cd consumer-java
+mvn -q compile exec:java "-Dexec.mainClass=com.despensa.consumer.security.HashPasswordTool"
+notepad consumer.properties
+cd ..
+```
+
+| Chave no `consumer.properties` | Valor |
+|---|---|
+| `db.url` | `jdbc:postgresql://localhost:5432/vento` |
+| `db.user` | `vento_app` |
+| `db.password` | `TesteApp2026` |
+| `api.password.hash` | Linha gerada pelo comando acima (você escolhe a senha) |
+
+#### 4. Broker (terminal 1)
 
 ```powershell
 & "C:\Program Files\mosquitto\mosquitto.exe" -c .\mosquitto.conf -v
 ```
 
-Esperado: porta `8883` aberta e `mosquitto version ... running`.
-
-### Consumer (terminal 2)
+#### 5. Backend (terminal 2)
 
 ```powershell
 cd consumer-java
 mvn spring-boot:run
 ```
 
-Esperado:
+#### 6. ESP32
 
-```
-Tomcat started on port 8080 (https)
-Connected to broker localhost:8883
-Subscribed to 'despensa/+/telemetria' (QoS 1)
-Waiting for events...
-```
+Siga a seção abaixo. Para encerrar, use `Ctrl+C` no backend e no broker.
 
-### Producer (VS Code)
+### ESP32 (nas duas opções)
 
 1. Abra a pasta `marco-4/producer` no VS Code.
-2. Pressione F1, execute `PlatformIO: New Terminal` e compile:
+2. No terminal do PlatformIO, execute `pio run`.
+3. Pressione F1 e execute `Wokwi: Start Simulator`.
 
-```powershell
-pio run
-```
+Esperado no serial: `MQTT connected` e `Config subscribed`.
 
 > **Precisa de ajuda para preparar o ambiente?** Veja o [manual de instalação do VS Code, PlatformIO e Wokwi](helper/manual.md).
 
-3. Pressione F1 e execute `Wokwi: Start Simulator`.
+## Notas de desenvolvimento
 
-Esperado no serial: `WiFi connected`, `Time synced` e `MQTT connected`. O consumer passa a exibir os eventos das três células.
-
+1. **Docker:** após mudar o backend, use `docker compose up --build -d`. A imagem compila sem rodar os testes. A API escuta em `0.0.0.0` dentro do container (`SERVER_ADDRESS`). O `docker/config/consumer.properties` é recriado a cada subida a partir do `consumer.example.properties`, então **chave nova vai no exemplo**.
+2. O endereço do broker vem da variável `BROKER_HOST` (padrão `localhost`), lida no `Config.java`.
+3. O certificado do broker inclui o nome `mosquitto`. Pastas `certs` antigas precisam ser apagadas e o firmware recompilado.
+4. Ao assinar o `config/ack`, o `TelemetryCallback` precisará separar as mensagens por tópico.
+5. O arquivo `db/init/003-configuracao.sql` está apenas sugerido em `docs/contract.md` e ainda precisa ser criado.
+6. `index.html`, `dashboard.css` e `dashboard.js` não estão no repositório, e o `SecurityConfigTest` espera por eles.
 ## Como encerrar
 
 Pare a simulação, use `Ctrl+C` no consumer e no broker e pare o banco:
@@ -143,8 +190,3 @@ docker compose stop
 | Broker volta ao prompt sem saída | A porta 8883 está ocupada. Pare o outro Mosquitto |
 | Consumer não conecta ao banco | Rode `docker compose up -d` e confira `db.password` |
 | `Message discarded ... could not decrypt or authenticate` | Recompile o producer com `pio run` e reinicie broker e consumer |
-
-## Referências
-
-1. `../marco-3/README.md`: segurança, testes e limitações conhecidas.
-2. `docs/contract.md`: contrato dos eventos (versão 2).
