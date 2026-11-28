@@ -1,65 +1,85 @@
 @startuml architecture-components
-title Marco 3: Arquitetura de componentes
+title Marco 4: Arquitetura de componentes
 
 skinparam componentStyle rectangle
+skinparam component {
+  BackgroundColor<<previsto>> #FFF3CD
+}
+skinparam database {
+  BackgroundColor<<previsto>> #FFF3CD
+}
 
 node "Wokwi (simulador)" {
-  component "ESP32\nesp32-kelvin-01" as esp32 {
-    [3 potenciômetros (D34, D35 e D32)\nsimulam 3 células de carga] as pots
-    [Máquina de estados por célula\nNORMAL, ATENCAO, CRITICO, INVALIDO] as fsm
-    [Janela de envio de 30 s\núltimo, média, mínimo e máximo] as window
-    [Cifragem AES-256-GCM] as crypto
-    [Cliente MQTT com mTLS e SNTP] as pub
+  component "ESP32 esp32-kelvin-01\nProdutor 1: telemetria" as esp32 {
+    [3 potenciômetros\nsimulam 3 células de carga] as potenciometros
+    [Máquina de estados por célula\ne janela de envio] as estados
+    [Configuração remota\nvalida faixa e versão] as configuracao
+    [Cliente MQTT com mTLS\ne cifragem AES-256-GCM] as clienteEsp
+    database "NVS\nconfiguração salva" as nvs
   }
 }
 
-node "Máquina local" {
-  component "Mosquitto\nporta 8883, mTLS e ACL\npersistência (mosquitto.db)" as broker
-  component "Consumer.java\ndespensa-consumer-java" as consumer {
-    [Cliente MQTT com mTLS\nsessão persistente] as sub
-    [Decifragem e autenticação\nAES-256-GCM] as decrypt
-    [Filtro de duplicatas\neventId, em memória] as dup
-    [Exibição no terminal\ncom cor por estado] as display
+node "Máquina local (Docker Compose)" {
+  component "preparacao\ncertificados e configuração" as preparacao
+  component "Mosquitto\nporta 8883, mTLS e ACL" as broker
+  component "Backend Spring Boot\nProdutor 2: previsão" as backend {
+    [Ingestão MQTT\ndecifra e descarta duplicatas] as ingestao
+    [API HTTPS e SSE\nSpring Security] as api
+    [ForecastService\nprevisao.estoque] as previsao <<previsto>>
+    [ContextRule\nlista de compras] as contexto <<previsto>>
+    [ConfigPublisher\nPENDENTE e APLICADA] as publicador <<previsto>>
+    [Papéis USER e ADMIN] as papeis <<previsto>>
   }
-  database "logs/events.jsonl" as log
-  folder "certs/ (fora do Git)\nCA local, certificados e chave do conteúdo" as certs
+  database "PostgreSQL\ntelemetry_events" as banco
+  database "forecasts\ncontext_events\ndevice_config" as tabelasNovas <<previsto>>
+  folder "certs/ (fora do Git)" as certificados
 }
 
+node "Celular" {
+  component "App móvel (APK)" as app <<previsto>> {
+    [Estoque, previsão,\nlista de compras e configuração] as telas
+    [GPS e geofence] as gps
+    [Notificação] as notificacao
+  }
+}
+
+actor "Usuário" as usuario
 cloud "pool.ntp.org" as ntp
 
-pots --> fsm : peso (g)\n1 leitura por segundo
-fsm --> window : leitura e estado
-window --> crypto : resumo JSON\nWINDOW_SUMMARY a cada 30 s\nSTATE_CHANGE a cada mudança de estado
-crypto --> pub : iv + conteúdo cifrado + etiqueta
-pub --> ntp : SNTP\n(windowStart e windowEnd)
-pub --> broker : PUBLISH, QoS 1\ndespensa/{entityId}/telemetria\nTLS 1.2 com certificado de cliente\nvia host.wokwi.internal (Private Gateway)
-broker --> sub : despensa/+/telemetria, QoS 1\nTLS 1.2 com certificado de cliente
-sub --> decrypt : bytes cifrados
-decrypt --> dup : JSON do evento
-dup --> display : evento novo
-dup --> log : 1 evento JSON por linha
+potenciometros --> estados : peso (g)
+estados --> clienteEsp : resumo e mudança de estado
+clienteEsp --> configuracao : config decifrada
+configuracao --> estados : limiares e janela
+configuracao --> nvs : salva e carrega
+clienteEsp --> ntp : SNTP
 
-certs ..> esp32 : CA, certificado, chave\ne chave do conteúdo (certs.h)
-certs ..> broker : CA, certificado e chave do broker
-certs ..> consumer : keystore, CA e chave do conteúdo
+clienteEsp --> broker : despensa/{entityId}/telemetria\ndespensa/{deviceId}/config/ack\nQoS 1, cifrado
+broker --> clienteEsp : despensa/{deviceId}/config\nQoS 1, retida, cifrada
+broker --> ingestao : telemetria e ack
+publicador --> broker : config
 
-note bottom of broker
-  O broker autentica cada cliente pelo
-  certificado e aplica a ACL:
-  esp32-kelvin-01 só publica e
-  despensa-consumer-java só assina.
-  Ele não enxerga o JSON, só bytes cifrados.
-end note
+ingestao --> banco : grava eventos
+banco --> previsao : histórico de consumo
+previsao --> api : evento forecast
+previsao --> tabelasNovas
+contexto --> tabelasNovas
+publicador --> tabelasNovas
 
-note bottom of consumer
-  Falhas consideradas:
-  1. Broker indisponível na inicialização:
-     o consumer tenta reconectar a cada 5 s.
-  2. Consumer fora do ar com o ESP32
-     publicando: a sessão persistente
-     (QoS 1) guarda as mensagens no broker
-     e as entrega na volta. Reentregas são
-     descartadas pelo filtro de duplicatas.
-end note
+api --> telas : HTTPS e SSE
+telas --> api : POST /api/devices/{id}/config
+gps --> api : POST /api/context
+api --> contexto : localização
+contexto --> api : lista de compras
+api --> notificacao : resposta com a lista
+usuario --> telas
 
+preparacao --> certificados : gera
+certificados ..> broker : CA e certificado
+certificados ..> backend : keystores e chave do conteúdo
+certificados ..> esp32 : certs.h
+
+legend right
+  Itens em amarelo: previstos no plano,
+  ainda não implementados.
+endlegend
 @enduml

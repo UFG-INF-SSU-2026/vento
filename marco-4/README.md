@@ -121,6 +121,8 @@ Waiting for events...
 pio run
 ```
 
+> **Precisa de ajuda para preparar o ambiente?** Veja o [manual de instalação do VS Code, PlatformIO e Wokwi](helper/manual.md).
+
 3. Pressione F1 e execute `Wokwi: Start Simulator`.
 
 Esperado no serial: `WiFi connected`, `Time synced` e `MQTT connected`. O consumer passa a exibir os eventos das três células.
