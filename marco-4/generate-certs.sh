@@ -18,7 +18,7 @@ if ! command -v openssl >/dev/null 2>&1; then
 fi
 
 if [ "${1:-}" != "--api-only" ]; then
-  if [ -d "$CERTS_DIR" ]; then
+  if [ -n "$(ls -A "$CERTS_DIR" 2>/dev/null)" ]; then
     if [ "${1:-}" != "--force" ]; then
       echo "The certs folder already exists. Run with --force to regenerate everything," >&2
       echo "or with --api-only to add only the dashboard/API certificate to the existing CA." >&2
@@ -83,7 +83,7 @@ openssl req -x509 -new -nodes -key ca.key -sha256 -days "$DAYS" \
 
 # 2. broker (must list every name the clients use to reach it)
 new_signed_certificate "broker" "host.wokwi.internal" \
-  "subjectAltName=DNS:host.wokwi.internal,DNS:localhost,IP:127.0.0.1" \
+  "subjectAltName=DNS:host.wokwi.internal,DNS:localhost,DNS:mosquitto,IP:127.0.0.1" \
   "extendedKeyUsage=serverAuth"
 
 # 3. ESP32 client (the common name is the identity used by the broker ACL)
@@ -136,4 +136,4 @@ mkdir -p "$(dirname "$HEADER_FILE")"
 echo
 echo "Certificates generated in $CERTS_DIR"
 echo "Firmware header generated in $HEADER_FILE"
-ls
+ls  

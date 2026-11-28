@@ -1,6 +1,6 @@
 # Contrato de Evento: Despensa Inteligente
 
-## Versão atual: 2 (Marco 3)
+## Versão atual da telemetria: 2 (desde o Marco 3)
 
 Este contrato descreve o evento publicado pelo protótipo do Marco 3 (ESP32 simulado no Wokwi, com 3 potenciômetros simulando 3 células de carga). Ele evolui o contrato da versão 1 (Marco 2) e continua implementando o evento E1 definido na Atividade 2, agora como resumo de janela de tempo.
 
@@ -21,7 +21,7 @@ A versão 1 permanece documentada na pasta `marco-2` e não foi alterada.
 | Produtor | ESP32 (`esp32-kelvin-01`), com 3 células (`pote-cafe-01`, `pote-cafe-02`, `pote-cafe-03`) |
 | Consumidor | `consumer-java` (aplicação Spring Boot: exibe, descarta duplicatas, grava no PostgreSQL e em `logs/events.jsonl`, e expõe a API do dashboard) |
 
-A segurança (mTLS e conteúdo cifrado) é uma etapa posterior e não faz parte deste contrato. Quando for implementada, o conteúdo desta mensagem será o texto claro antes da cifragem.
+A segurança usa mTLS e conteúdo cifrado. Os campos descritos aqui são o texto claro antes da cifragem.
 
 ## Tipo de evento
 
@@ -194,3 +194,172 @@ A janela de envio do ESP32 (30 s) não substitui a janela de consumo deslizante 
 
 1. **Consumidor iniciado com o broker indisponível:** o consumer tenta reconectar a cada 5 segundos até conseguir. Ao conectar, assina o tópico e passa a persistir os eventos. Após a primeira conexão, uma queda do broker é tratada pela reconexão automática do cliente Paho.
 2. **Consumidor fora do ar com o ESP32 publicando:** como a sessão é persistente e o QoS é 1, o broker guarda as mensagens e as entrega quando o consumidor volta. Mensagens reentregues são descartadas pela regra de duplicata, caso já tenham sido processadas.
+
+# Marco 4: previsão, contexto e configuração remota
+
+As seções acima continuam válidas para a telemetria (`schemaVersion: 2`). No Marco 4, o conteúdo da telemetria segue cifrado com AES-256-GCM, como no Marco 3.
+
+Os itens abaixo são o acordo a ser implementado.
+
+## Tópicos e permissões
+
+| Tópico | Sentido | QoS | Retida |
+|---|---|---|---|
+| `despensa/{entityId}/telemetria` | ESP32 → backend | 1 | Não |
+| `despensa/{deviceId}/config` | Backend → ESP32 | 1 | Sim |
+| `despensa/{deviceId}/config/ack` | ESP32 → backend | 1 | Não |
+
+ACL (`acl.txt`):
+
+```
+user esp32-kelvin-01
+topic write despensa/+/telemetria
+topic write despensa/+/config/ack
+topic read despensa/+/config
+
+user despensa-consumer-java
+topic read despensa/+/telemetria
+topic read despensa/+/config/ack
+topic write despensa/+/config
+```
+
+Configuração e confirmação são cifradas com a mesma chave e o mesmo formato da telemetria: IV de 12 bytes, texto cifrado e etiqueta de 16 bytes.
+
+## Configuração (backend → ESP32)
+
+```json
+{
+  "schemaVersion": 1,
+  "eventType": "dispositivo.config",
+  "deviceId": "esp32-kelvin-01",
+  "configVersion": 3,
+  "thresholdWarning": 150,
+  "thresholdCritical": 50,
+  "windowMs": 30000
+}
+```
+
+| Campo | Regra | Padrão |
+|---|---|---|
+| `thresholdCritical` | Inteiro, no mínimo 20 g | 50 |
+| `thresholdWarning` | Inteiro, de `thresholdCritical + 20` até 460 g | 150 |
+| `windowMs` | Inteiro, de 10000 a 120000 | 30000 |
+| `configVersion` | Inteiro crescente por dispositivo, começando em 1 | 0 no ESP32 sem configuração salva |
+
+Regras:
+
+1. A configuração vale para as 3 células e é sempre enviada completa.
+2. Histerese: o ESP32 volta de ATENCAO para NORMAL acima de `thresholdWarning + 20` e de CRITICO para ATENCAO acima de `thresholdCritical + 20`.
+3. `eventType` ou `deviceId` diferente do esperado, ou mensagem que não decifra: ignorar, sem confirmação.
+4. Versão maior que a salva: validar, aplicar, salvar na NVS e confirmar.
+5. Versão igual à salva: não reaplicar, apenas reenviar a confirmação `APLICADA`.
+6. Versão menor que a salva: rejeitar com `VERSAO_ANTIGA`.
+7. Valor fora da faixa: rejeitar a mensagem inteira com `FORA_DA_FAIXA`, mantendo a configuração atual.
+8. Reset: o backend envia os valores padrão com uma versão nova.
+
+## Confirmação (ESP32 → backend)
+
+```json
+{
+  "schemaVersion": 1,
+  "eventType": "dispositivo.config.ack",
+  "deviceId": "esp32-kelvin-01",
+  "configVersion": 3,
+  "status": "APLICADA",
+  "reason": null,
+  "bootId": "a3f9c21e"
+}
+```
+
+| Campo | Valores |
+|---|---|
+| `configVersion` | Versão da mensagem recebida |
+| `status` | `APLICADA` ou `REJEITADA` |
+| `reason` | `null`, `FORA_DA_FAIXA` ou `VERSAO_ANTIGA` |
+
+Estados no backend: `PENDENTE`, `APLICADA` e `REJEITADA`. Sem confirmação em 60 s, o backend reenvia a mesma versão, no máximo 3 vezes. Depois disso, ela continua `PENDENTE`.
+
+## API de configuração
+
+| Rota | Papel | Corpo |
+|---|---|---|
+| `GET /api/devices/{id}/config` | USER ou ADMIN | Sem corpo. Retorna a última configuração e o estado |
+| `POST /api/devices/{id}/config` | USER ou ADMIN | `{"thresholdWarning":150,"thresholdCritical":50}` |
+| `POST /api/devices/{id}/config/admin` | ADMIN | `{"windowMs":30000}` ou `{"reset":true}` |
+
+Respostas: `202` com `configVersion` e `status`, `400` para valor inválido, `401` sem login e `403` sem permissão ou sem token CSRF. O teste de autorização é um USER chamando a rota `/admin` e recebendo `403`.
+
+## Previsão de estoque (backend → app)
+
+Evento SSE com nome `forecast`, em `GET /api/stream`:
+
+```json
+{
+  "eventId": "0b8f6c1e-5a43-4a8e-9d0a-2f6c9a1b7e10",
+  "eventType": "previsao.estoque",
+  "entityId": "pote-cafe-01",
+  "generatedAt": "2026-11-27T12:00:00Z",
+  "validUntil": "2026-11-27T13:00:00Z",
+  "daysRemaining": 2.5,
+  "predictedEndDate": "2026-11-30",
+  "priority": "ALTA"
+}
+```
+
+`priority` é `ALTA` quando `daysRemaining` é menor ou igual a 3 e `NORMAL` nos demais casos. A previsão vale por 1 hora. Sem consumo medido, `daysRemaining`, `predictedEndDate` e `priority` são `null`.
+
+## Contexto de localização (app → backend)
+
+`POST /api/context`, com login e token CSRF:
+
+```json
+{ "lat": -16.6000, "lon": -49.2600, "accuracy": 15, "timestamp": "2026-11-27T12:00:00Z" }
+```
+
+Resposta:
+
+```json
+{ "atMarket": true, "shoppingList": [ { "entityId": "pote-cafe-01", "state": "CRITICO" } ] }
+```
+
+Regras:
+
+1. O backend decide se o usuário está no mercado, comparando a distância até as coordenadas do `consumer.properties`: `context.market.lat`, `context.market.lon` e `context.market.radius-meters` (padrão 150).
+2. Localização com mais de 5 min é considerada vencida e não gera lista.
+3. A lista contém os itens em `ATENCAO` ou `CRITICO` e só é preenchida quando o usuário está no mercado.
+4. A localização é dado pessoal e deve constar na declaração do projeto.
+
+## Limitação conhecida
+
+Se o banco for apagado, a versão volta a 1 e o ESP32 com uma versão maior salva rejeita a configuração. Nesse caso, apague também a NVS do ESP32.
+
+# Estado da configuração no banco 
+
+O usuário `vento_app` tem apenas `SELECT` e `INSERT`. Para manter essa restrição, **não use `UPDATE`**: cada mudança de estado é uma nova linha, e o estado atual é a linha mais recente do dispositivo. A tabela é a `device_config` do plano.
+
+Arquivo sugerido: `db/init/003-configuracao.sql`
+
+```sql
+CREATE TABLE device_config (
+    id                 BIGSERIAL   PRIMARY KEY,
+    device_id          TEXT        NOT NULL,
+    config_version     INTEGER     NOT NULL,
+    threshold_warning  INTEGER     NOT NULL,
+    threshold_critical INTEGER     NOT NULL,
+    window_ms          INTEGER     NOT NULL,
+    situacao           TEXT        NOT NULL CHECK (situacao IN ('PENDENTE', 'APLICADA', 'REJEITADA')),
+    motivo             TEXT,
+    registrado_em      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX device_config_recente ON device_config (device_id, id DESC);
+
+GRANT SELECT, INSERT ON device_config TO vento_app;
+GRANT USAGE ON SEQUENCE device_config_id_seq TO vento_app;
+```
+
+Os scripts de `db/init` só rodam na criação do banco. Em um banco já criado, execute uma vez, dentro de `marco-4`:
+
+```powershell
+docker exec vento-postgres psql -U vento -d vento -f /docker-entrypoint-initdb.d/003-configuracao.sql
+```

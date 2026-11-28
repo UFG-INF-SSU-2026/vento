@@ -4,7 +4,7 @@ import java.time.ZoneId;
 
 public final class Config {
 
-    public static final String BROKER_HOST = "localhost";
+    public static final String BROKER_HOST = System.getenv().getOrDefault("BROKER_HOST", "localhost");
     public static final int BROKER_PORT = 8883;
     public static final String BROKER_URL = "ssl://" + BROKER_HOST + ":" + BROKER_PORT;
     public static final String TOPIC = "despensa/+/telemetria";

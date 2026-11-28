@@ -1,64 +1,76 @@
-@startuml
-title Marco 3: Fluxo de comunicação, segurança e condições de falha
+@startuml architecture-sequence
+title Marco 4: Sequência do fluxo completo e de falha e recuperação
 
-participant "ESP32 (Wokwi)" as esp32
+actor "Usuário" as usuario
+participant "App móvel" as app
+participant "Backend\nSpring Boot" as backend
+database "PostgreSQL" as banco
 participant "Mosquitto" as broker
-participant "Consumer.java" as consumer
-database "events.jsonl" as log
+participant "ESP32 (Wokwi)" as esp32
 
-== Falha 1: consumer inicia com o broker fora ==
-loop a cada 5 s, até o broker responder
-  consumer -> broker : CONNECT (TLS)
-  broker --> consumer : sem resposta
-  note right of consumer : "[WARN] Broker not reachable.\nRetrying in 5s..."
+== Conexão ==
+backend -> broker : CONNECT (mTLS, sessão persistente)
+backend -> broker : SUBSCRIBE telemetria (QoS 1)
+backend -> broker : SUBSCRIBE config/ack (previsto)
+esp32 -> esp32 : WiFi, SNTP e leitura da NVS
+esp32 -> broker : CONNECT (mTLS)
+esp32 -> broker : SUBSCRIBE despensa/esp32-kelvin-01/config
+
+== Produtor 1: telemetria ==
+loop janela de envio ou mudança de estado
+  esp32 -> broker : PUBLISH telemetria cifrada (QoS 1)
+  broker -> backend : entrega
+  backend -> backend : decifra e descarta duplicata
+  backend -> banco : INSERT telemetry_events
 end
 
-== Conexão do consumer (mTLS) ==
-consumer -> broker : handshake TLS com certificado de cliente
-broker -> broker : valida o certificado na CA local\nidentidade: despensa-consumer-java
-broker --> consumer : certificado do broker\nvalidado pelo consumer
-consumer -> broker : CONNECT (sessão persistente)
-broker --> consumer : CONNACK
-consumer -> broker : SUBSCRIBE despensa/+/telemetria (QoS 1)
-broker -> broker : confere a ACL (leitura permitida)
-broker --> consumer : SUBACK
-note over broker : Sem certificado válido\na conexão é recusada.
+== Produtor 2: previsão (previsto) ==
+backend -> banco : consulta o histórico
+backend -> backend : calcula dias restantes,\ndata prevista e prioridade
+backend -> banco : grava a previsão
+backend -> app : SSE forecast (previsao.estoque)
 
-== Inicialização do ESP32 ==
-esp32 -> esp32 : conecta ao WiFi Wokwi-GUEST
-esp32 -> esp32 : sincroniza o horário via SNTP\nnecessário para validar os certificados
-esp32 -> esp32 : sorteia o bootId
-esp32 -> broker : handshake TLS com certificado de cliente\nvia host.wokwi.internal
-broker -> broker : valida o certificado\nidentidade: esp32-kelvin-01
-broker --> esp32 : CONNACK
-
-== Operação ==
-loop a cada 1 s, para cada uma das 3 células
-  esp32 -> esp32 : lê o peso, valida e atualiza o estado\nacumula a leitura na janela
+== Contexto: entrada no mercado (previsto) ==
+usuario -> app : chega ao mercado
+app -> backend : POST /api/context {lat, lon, accuracy, timestamp}
+backend -> banco : grava o contexto
+alt localização com menos de 5 min, no mercado e item em ATENCAO ou CRITICO
+  backend --> app : lista de compras prioritária
+  app -> usuario : notificação
+else demais casos
+  backend --> app : lista vazia
 end
 
-alt a janela de 30 s fechou (WINDOW_SUMMARY) ou o estado mudou (STATE_CHANGE)
-  esp32 -> esp32 : monta o resumo JSON e cifra (AES-256-GCM)
-  esp32 -> broker : PUBLISH despensa/{entityId}/telemetria (QoS 1)\nconteúdo cifrado
-  broker -> broker : confere a ACL (escrita permitida)\nnão lê o conteúdo
-  broker --> esp32 : PUBACK
-  broker -> consumer : PUBLISH (QoS 1)
-  consumer -> consumer : decifra e autentica
-  alt falha ao decifrar ou autenticar
-    consumer -> consumer : descarta com aviso
-  else eventId já recebido
-    consumer -> consumer : descarta como duplicata
-  else evento novo
-    consumer -> consumer : exibe no terminal
-    consumer -> log : append (1 linha JSON)
+== Configuração remota ==
+usuario -> app : altera os limiares
+app -> backend : POST /api/devices/{id}/config (previsto)
+alt papel sem permissão
+  backend --> app : 403
+else permitido
+  backend -> banco : device_config PENDENTE
+  backend -> broker : PUBLISH config cifrada (QoS 1, retida)
+  backend --> app : 202, PENDENTE
+  broker -> esp32 : entrega a configuração
+  esp32 -> esp32 : decifra e valida versão e faixa
+  alt válida
+    esp32 -> esp32 : aplica e salva na NVS
+    esp32 -> broker : config/ack APLICADA
+  else fora da faixa ou versão antiga
+    esp32 -> broker : config/ack REJEITADA e motivo
   end
-  consumer --> broker : PUBACK
+  broker -> backend : entrega o ack (previsto)
+  backend -> banco : nova linha com a situação
 end
 
-== Falha 2: consumer fora do ar com o ESP32 publicando ==
-esp32 -> broker : PUBLISH (QoS 1)
-broker -> broker : guarda a mensagem na fila\nda sessão persistente
-consumer -> broker : reconecta
-broker -> consumer : entrega as mensagens da fila
-consumer -> consumer : descarta as duplicatas pelo eventId
+== Falha 1: ESP32 reinicia ==
+esp32 -> broker : reconecta e assina config
+broker -> esp32 : reenvia a configuração retida
+esp32 -> broker : config/ack APLICADA
+
+== Falha 2: backend fora do ar ==
+esp32 -> broker : PUBLISH telemetria (QoS 1)
+broker -> broker : guarda na sessão persistente
+backend -> broker : reconecta
+broker -> backend : entrega as mensagens da fila
+backend -> banco : INSERT sem repetir o eventId
 @enduml

@@ -1,26 +1,93 @@
+# Sobe banco, broker e backend. O ESP32 (Wokwi) e o app ficam fora do Docker.
+# Os valores depois de ":-" são SOMENTE para avaliação; um arquivo .env tem prioridade.
 services:
+  preparacao:
+    image: vento-backend
+    pull_policy: never
+    working_dir: /projeto
+    command: ["bash", "docker/preparar.sh"]
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-vento}
+      APP_DB_USER: ${APP_DB_USER:-vento_app}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-TesteApp2026}
+      SENHA_API: ${SENHA_API:-vento-teste-2026}
+    volumes:
+      - ./:/projeto
+
   postgres:
     image: postgres:16-alpine
     container_name: vento-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_DB: ${POSTGRES_DB}
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-vento}
+      POSTGRES_USER: ${POSTGRES_USER:-vento}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-TesteDono2026}
       # least-privilege role created by db/init/002-app-role.sh (the consumer uses this one)
-      APP_DB_USER: ${APP_DB_USER}
-      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+      APP_DB_USER: ${APP_DB_USER:-vento_app}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-TesteApp2026}
     ports:
       # loopback only: the database is not exposed to the network
-      - "127.0.0.1:${POSTGRES_PORT}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5436}:5432"
     volumes:
       - vento-pgdata:/var/lib/postgresql/data
       - ./db/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      # por TCP, só responde depois que os scripts de criação terminam
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 3s
-      retries: 10
+      retries: 20
+
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: vento-mosquitto
+    restart: unless-stopped
+    depends_on:
+      preparacao:
+        condition: service_completed_successfully
+    # copia a configuração e as chaves para dentro do container, com o dono correto
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >
+        mkdir -p /broker/certs &&
+        cp /origem/mosquitto.conf /origem/acl.txt /broker/ &&
+        cp /origem/certs/ca.crt /origem/certs/broker.crt /origem/certs/broker.key /broker/certs/ &&
+        chown -R mosquitto:mosquitto /broker &&
+        chmod 700 /broker/certs && chmod 600 /broker/acl.txt /broker/certs/broker.key &&
+        cd /broker && exec mosquitto -c mosquitto.conf
+    ports:
+      # aberta para o Wokwi; só conecta quem tem certificado
+      - "8883:8883"
+    volumes:
+      - ./mosquitto.conf:/origem/mosquitto.conf:ro
+      - ./acl.txt:/origem/acl.txt:ro
+      - ./certs:/origem/certs:ro
+      - vento-broker:/broker
+
+  consumer:
+    build: ./consumer-java
+    image: vento-backend
+    container_name: vento-backend
+    restart: unless-stopped
+    depends_on:
+      preparacao:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      mosquitto:
+        condition: service_started
+    environment:
+      BROKER_HOST: mosquitto
+      # escuta dentro do container; a porta é publicada só em 127.0.0.1
+      SERVER_ADDRESS: 0.0.0.0
+      TZ: America/Sao_Paulo
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./certs:/app/certs:ro
+      - ./docker/config:/app/execucao:ro
+      - ./logs:/app/logs
 
 volumes:
   vento-pgdata:
+  vento-broker:
