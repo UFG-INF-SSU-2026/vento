@@ -16,26 +16,44 @@ A visão do sistema completo, definida nas Atividades 1 e 2, é:
 4. Um backend (Spring Boot e PostgreSQL) processa o histórico, calcula a taxa de consumo e prevê a data de término do item.
 5. Um aplicativo React exibe a lista de compras e os alertas.
 
-Nas atividades práticas, o sistema é construído por partes, em forma de protótipos. O potenciômetro simula a célula de carga, e o backend ainda não existe. A entrega mais recente, o Marco 3, protege a comunicação entre o ESP32, o broker e o consumidor com autenticação mútua por certificados (mTLS), controle de permissões por tópico (ACL) e criptografia do conteúdo das mensagens (AES-256-GCM).
+## Situação atual
+
+Nas atividades práticas, o sistema é construído por partes, em forma de protótipos. O ESP32 é simulado no Wokwi e potenciômetros substituem as células de carga.
+
+| Entrega | O que traz |
+|---|---|
+| Marco 3 | Comunicação protegida com certificados dos dois lados (mTLS), permissões por tópico (ACL) e conteúdo cifrado (AES-256-GCM), além do consumidor Java com banco PostgreSQL e API HTTPS com login |
+| Marco 4 (em andamento) | Configuração remota do ESP32 (limites de atenção e crítico e janela de envio) com confirmação de aplicação, recuperação da configuração após reinício por mensagem retida e execução do banco, broker e backend com Docker |
+
+
+## Como executar
+
+A versão mais recente está na pasta `marco-4`:
+
+1. [README do Marco 4](marco-4/README.md): como subir o projeto com Docker ou manualmente.
+2. [Guia de implantação](marco-4/docs/implantacao.md): versões das ferramentas, certificados e credenciais de teste.
+3. [Contrato das mensagens](marco-4/docs/contract.md): tópicos, formatos e regras.
 
 ## Estrutura do repositório
 
 ```
 vento/
-  atividade-03-kelvin-oliveira-202105042/ Protótipo individual (Kelvin)
-  atividade-03-hugo-santos-202105036/   Protótipo individual (Hugo)
-  marco-3/             Segurança e criptografia da integração, com 3 células e QoS 1
-  marco-2/             Integração ESP32, MQTT e consumer
-  atividade-01/        Hipótese inicial de sistema ubíquo
-  atividade-02/        Modelagem de processamento de eventos
+  atividade-01.md                              Hipótese inicial de sistema ubíquo
+  atividade-02.md                              Modelagem de processamento de eventos
+  atividade-03-hugo-santos-202105036/          Protótipo individual (Hugo)
+  atividade-03-kelvin-oliveira-202105042/      Protótipo individual (Kelvin)
+  marco-2/                                     Integração ESP32, MQTT e consumidor Java
+  marco-3/                                     Segurança e criptografia da integração
+  marco-4/                                     Configuração remota e execução com Docker
   README.md
 ```
 
-| Pasta | Conteúdo                                                                                                                                                                          |
-|---|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `atividade-03-hugo-santos-202105036/` | Protótipo no Wokwi com foco em comunicação e resiliência: contrato de evento, heartbeat, sequência e comportamento em desconexão                                                  |
-| `atividade-03-kelvin-oliveira-202105042/` | Protótipo no Wokwi com foco em decisão e atuação: máquina de estados, histerese, persistência de 10 s, rearme do buzzer e estado inválido                                         |
-| `marco-3/` | Evolução do Marco 2 com segurança: 3 células por ESP32, QoS 1 com sessão persistente, janelas de envio de 30 s, descarte de duplicatas, mTLS, ACL e conteúdo cifrado (AES-256-GCM). O README da pasta traz o passo a passo para gerar os certificados, executar e testar |
-| `marco-2/` | Integração real entre dois componentes: produtor ESP32 (Wokwi), broker Mosquitto e consumerJava, comunicando por MQTT                                                             |
-| `atividade-01.md` | Problema, usuários, contexto, dispositivos, comunicação, processamento, resposta e riscos do sistema completo                                                                     |
+| Caminho | Conteúdo |
+|---|---|
+| `atividade-01.md` | Problema, usuários, contexto, dispositivos, comunicação, processamento, resposta e riscos do sistema completo |
 | `atividade-02.md` | Contrato dos eventos, qualidade e validação, janela e estado, semântica temporal, eventos atrasados, distribuição entre dispositivo, névoa e nuvem, comportamento diante de falha |
+| `atividade-03-hugo-santos-202105036/` | Protótipo no Wokwi com foco em comunicação e resiliência: contrato de evento, heartbeat, sequência e comportamento em desconexão |
+| `atividade-03-kelvin-oliveira-202105042/` | Protótipo no Wokwi com foco em decisão e atuação: máquina de estados, histerese, persistência de 10 s, rearme do buzzer e estado inválido |
+| `marco-2/` | Integração real entre dois componentes: produtor ESP32 (Wokwi), broker Mosquitto e consumidor Java, comunicando por MQTT |
+| `marco-3/` | Evolução do Marco 2 com segurança: 3 células por ESP32, QoS 1 com sessão persistente, janelas de envio de 30 s, descarte de duplicatas, mTLS, ACL e conteúdo cifrado (AES-256-GCM). O [README da pasta](marco-3/README.md) traz o passo a passo para gerar os certificados, executar e testar |
+| `marco-4/` | Evolução do Marco 3 descrita em [Situação atual](#situação-atual) |
