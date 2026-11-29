@@ -324,7 +324,7 @@ Resposta:
 
 Regras:
 
-1. O backend decide se o usuário está no mercado, comparando a distância até as coordenadas do `consumer.properties`: `context.market.lat`, `context.market.lon` e `context.market.radius-meters` (padrão 150).
+1. O backend decide se o usuário está no mercado, comparando a distância até as coordenadas do `consumer.properties`: `context.markets[N].lat`, `context.markets[N].lon` e `context.markets[N].radius-meters` (padrão 150; vários mercados, estar em qualquer um conta).
 2. Localização com mais de 5 min é considerada vencida e não gera lista.
 3. A lista contém os itens em `ATENCAO` ou `CRITICO` e só é preenchida quando o usuário está no mercado.
 4. A localização é dado pessoal e deve constar na declaração do projeto.
@@ -363,3 +363,49 @@ Os scripts de `db/init` só rodam na criação do banco. Em um banco já criado,
 ```powershell
 docker exec vento-postgres psql -U vento -d vento -f /docker-entrypoint-initdb.d/003-configuracao.sql
 ```
+# Extensões do backend (implementadas)
+
+Campos e regras que o backend acrescentou sem mudar o acordo acima. Quem lê só o contrato continua funcionando.
+
+## Previsão (`previsao.estoque`)
+
+Além dos campos do contrato, o evento traz `schemaVersion` (1), `producer` (`backend-java`), `basedOnEventId`, `unit`, `currentGrams`, `avgDailyConsumptionGrams`, `state` e `stale` (última leitura com mais de 2 min: o sensor pode estar offline).
+
+- Taxa: média diária de consumo dos últimos 7 dias, contando só dias com 2 ou mais leituras válidas.
+- `daysRemaining = currentGrams / taxa`, com 1 casa; `predictedEndDate = hoje + floor(daysRemaining)`.
+- Leituras atrasadas (mais de 2 min, reentrega depois de queda ou leitura do banco na partida) não geram evento. Um novo evento sai quando o estado da célula muda ou passam 60 s do último.
+- Também calculada na hora em `GET /api/forecasts` e `GET /api/cells/{id}/forecast`. Gravada na tabela `forecasts`.
+
+## Contexto (`POST /api/context`)
+
+Resposta com campos extras: `context` (`EM_CASA`, `NO_MERCADO`, `EM_TRANSITO` ou `DESCONHECIDO`), `changed`, `ignoredReason`, `validUntil` e `shouldNotify` (no mercado e com pelo menos um item de leitura fresca). Cada item da lista traz também `currentGrams`, `daysRemaining`, `predictedEndDate` e `stale`.
+
+- Nomes e raios de casa: `context.home.lat`, `context.home.lon`, `context.home.radius-meters`, além dos de mercado.
+- Amostra com mais de 5 min (`context.validity-seconds`): ignorada, `ignoredReason = STALE_SAMPLE`. Precisão pior que 150 m (`context.max-accuracy-meters`): `LOW_ACCURACY`. Nos dois casos o contexto anterior é mantido.
+- Histerese: entrar num lugar exige estar dentro do raio; sair exige passar de `raio x context.exit-margin` (1,2).
+- O contexto expira 5 min depois da amostra que o criou e volta a `DESCONHECIDO`.
+- `400` para campo faltando, valor fora da faixa ou `timestamp` mais de 60 s no futuro.
+- O banco guarda as coordenadas arredondadas a 3 casas (cerca de 110 m) em `context_events`.
+
+## Rotas e papéis já protegidos
+
+| Rota | Papel |
+|---|---|
+| `GET /api/forecasts`, `/api/cells/{id}/forecast`, `/api/shopping-list`, `GET/POST /api/context` | USER ou ADMIN |
+| `GET /api/admin/context/history?limit=` (trilha de localização de todos) | Só ADMIN |
+| `GET/POST /api/devices/{id}/config` | USER ou ADMIN |
+| `POST /api/devices/{id}/config/admin` | Só ADMIN |
+
+O stream SSE `/api/stream` envia `weight` e `forecast`. A localização nunca vai pelo stream.
+
+## Configuração remota (implementada)
+
+Segue o acordo acima, com estes detalhes:
+
+- `GET /api/devices/{id}/config` sem nenhuma configuração enviada responde 200 com `configVersion: 0`, os valores padrão e `status: "PADRAO"`. A resposta traz `deviceId`, `configVersion`, `thresholdWarning`, `thresholdCritical`, `windowMs`, `status`, `reason` e `registeredAt`.
+- O USER só envia `thresholdWarning` e `thresholdCritical`; a janela continua a da última versão. O ADMIN envia `windowMs` ou `{"reset":true}` (padrões 150, 50 e 30000, como versão nova). Corpo com os dois campos do ADMIN, ou nenhum, é 400.
+- O backend valida as mesmas faixas do firmware e responde 400 antes de enviar. O `{id}` aceita só letras, números, `_` e `-` (vira parte do tópico MQTT).
+- Cada mudança de estado é uma linha nova em `device_config`; o estado atual é a linha de **maior versão** (uma confirmação atrasada de uma versão antiga não esconde a nova).
+- A confirmação só vale se `eventType`, `deviceId` (igual ao do tópico), `configVersion` e `status` baterem e a versão ainda estiver `PENDENTE`; confirmação repetida é ignorada. `reason` fora de `FORA_DA_FAIXA` e `VERSAO_ANTIGA` vira `DESCONHECIDO`.
+- Sem confirmação em 60 s, a mesma versão é reenviada (no máximo 3 envios; a contagem é em memória). Se o broker estiver fora do ar, o pedido é aceito (202) e fica `PENDENTE`; o envio ocorre quando a conexão volta, sem esperar os 60 s.
+- Falha no banco responde 503.

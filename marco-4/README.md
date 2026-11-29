@@ -11,14 +11,13 @@ O Marco 4 parte da base do Marco 3 (ESP32, Mosquitto com mTLS, consumer em Sprin
 
 | Item | Descrição | Situação |
 |---|---|---|
-| Previsão de estoque | O backend calcula dias restantes, data prevista e prioridade | A implementar |
-| App móvel | Login, estoque ao vivo, previsão, lista de compras e envio de configuração | A implementar |
-| Contexto | A localização do celular indica a entrada no mercado e gera a lista de compras | A implementar |
-| Configuração remota | O backend envia parâmetros cifrados ao ESP32, que aplica, salva e confirma | A implementar |
-| Papéis de acesso | USER altera limiares. ADMIN altera a janela de envio e faz reset | A implementar |
-| Testes e documentação | Testes automatizados, diagramas, contrato e evidências de falha e recuperação | A implementar |
+| Previsão de estoque | O backend calcula dias restantes, data prevista e prioridade | Implementado (backend) |
+| App móvel | Login, estoque ao vivo, previsão, lista de compras e envio de configuração | Implementado, exceto o envio de configuração |
+| Contexto | A localização do celular indica a entrada no mercado e gera a lista de compras | Implementado |
+| Configuração remota | O backend envia parâmetros cifrados ao ESP32, que aplica, salva e confirma | Pronto: app → backend → ESP32 → confirmação (aba Ajustes do app) |
+| Papéis de acesso | USER altera limiares. ADMIN altera a janela de envio e faz reset | Prontos, incluindo as rotas de configuração |
+| Testes e documentação | Testes automatizados, diagramas, contrato e evidências de falha e recuperação | Testes do backend e do app prontos; evidências de falha e recuperação pendentes |
 
-Hoje a pasta funciona como o Marco 3. Os documentos em `docs/` ainda descrevem o Marco 3.
 
 ## Pré-requisitos
 
@@ -68,7 +67,8 @@ No arquivo, preencha:
 | Chave | Valor |
 |---|---|
 | `db.password` | O mesmo de `APP_DB_PASSWORD` do `.env` |
-| `api.password.hash` | A linha gerada pelo `HashPasswordTool` (senha de 10 a 72 caracteres) |
+| `api.app.password.hash` | Hash da senha da conta `app`, a que o aplicativo usa (a ferramenta imprime `{bcrypt}...`; senha de 10 a 72 caracteres) |
+| `api.admin.password.hash` | Hash da senha da conta `admin`. Rode a ferramenta de novo para gerar o segundo hash |
 
 ## Como executar
 
@@ -93,7 +93,7 @@ docker compose logs -f consumer
 
 **Subir o ESP32:** veja [ESP32](#esp32-nas-duas-opções).
 
-**Login da API:** `admin` / `vento-teste-2026` (somente para testes).
+**Login da API (somente para testes):** `app` / `vento-app-2026` (a conta do aplicativo) e `admin` / `vento-teste-2026` (administração, nunca dentro do aplicativo).
 
 **Encerrar:** `docker compose down`
 
@@ -117,7 +117,7 @@ $psql = "C:\Program Files\PostgreSQL\16\bin\psql.exe"
 & $psql -U postgres -c "CREATE DATABASE vento;"
 & $psql -U postgres -d vento -f db\init\001-schema.sql
 & $psql -U postgres -d vento -c "CREATE ROLE vento_app LOGIN PASSWORD 'TesteApp2026';"
-& $psql -U postgres -d vento -c "GRANT SELECT, INSERT ON telemetry_events TO vento_app;"
+& $psql -U postgres -d vento -c "GRANT SELECT, INSERT ON telemetry_events, forecasts, context_events TO vento_app;"
 ```
 
 O `psql` pede a senha do usuário `postgres`, definida na instalação.
@@ -137,7 +137,7 @@ cd ..
 | `db.url` | `jdbc:postgresql://localhost:5432/vento` |
 | `db.user` | `vento_app` |
 | `db.password` | `TesteApp2026` |
-| `api.password.hash` | Linha gerada pelo comando acima (você escolhe a senha) |
+| `api.app.password.hash` e `api.admin.password.hash` | Hashes gerados pelo comando acima, um para cada conta (você escolhe as senhas) |
 
 #### 4. Broker (terminal 1)
 
@@ -165,6 +165,51 @@ Siga a seção abaixo. Para encerrar, use `Ctrl+C` no backend e no broker.
 Esperado no serial: `MQTT connected` e `Config subscribed`.
 
 > **Precisa de ajuda para preparar o ambiente?** Veja o [manual de instalação do VS Code, PlatformIO e Wokwi](helper/manual.md).
+
+## Aplicativo Android
+
+A aba **Ajustes** altera os limites de atenção e crítico: o app envia ao backend, que repassa ao ESP32 (cifrado), e a tela mostra "aguardando" até o dispositivo confirmar. A janela de envio e o reset são só do ADMIN (por `curl`, veja `docs/implatacao.md`).
+
+O aplicativo está em [mobile/](mobile/) (Kotlin e Jetpack Compose). Ele confia **só** na CA do projeto (`certs/ca.crt`), copiada para dentro do app na compilação, e recusa qualquer outro certificado. Por isso um APK só conversa com o backend cujos certificados o geraram: depois de gerar ou regerar os `certs/`, compile de novo.
+
+Requisitos: JDK 17, Android SDK (plataforma 34) e um emulador ou celular com depuração USB. Com o backend no ar:
+
+```bash
+cd mobile
+echo "sdk.dir=$HOME/Android/Sdk" > local.properties    # no Windows: sdk.dir=C\:\\Users\\...\\AppData\\Local\\Android\\Sdk
+./gradlew assembleDebug                                 # no Windows: .\gradlew.bat assembleDebug
+adb reverse tcp:8080 tcp:8080
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+O `adb reverse` faz o app acessar `https://localhost:8080`, o único nome aceito pelo certificado da API e pelo backend. Entre com `app` / `vento-app-2026`. No emulador, para mudar o contexto (longitude primeiro):
+
+```bash
+adb emu geo fix -122.0840 37.4220   # casa
+adb emu geo fix -122.1710 37.4430   # mercado
+```
+
+As coordenadas de casa são `context.home.*` e as dos mercados são `context.markets[0].*`, `context.markets[1].*` etc. (qualquer mercado conta; `radius-meters` é opcional, padrão 150). O padrão é o ponto do emulador e um mercado a cerca de 6 km. O app envia a localização no máximo a cada 20 s e só com o app aberto.
+
+## Testes automatizados
+
+| Comando | Cobre |
+|---|---|
+| `cd consumer-java && mvn test` | Regra de contexto, previsão, lista de compras, produtor de previsão, papéis e CSRF, segurança de sessão, consumo diário e repositórios em PostgreSQL real (Testcontainers; exige Docker) |
+| `cd mobile && ./gradlew testDebugUnitTest` | Cliente da API (login com CSRF, parsing, falhas, SSE), limitador de envio, estado e textos da interface |
+
+Relatórios: `consumer-java/target/surefire-reports/` e `mobile/app/build/test-results/testDebugUnitTest/`. O `docker compose up --build` compila o backend sem rodar os testes.
+
+## Simulador do ESP32 (sem Wokwi)
+
+`tools/Sim.java` publica, por mTLS e cifrado, 3 dias de histórico e uma leitura atual das 3 células. Útil para testar o backend e o app sem o Wokwi:
+
+```bash
+cd certs && openssl pkcs12 -export -in esp32.crt -inkey esp32.key -certfile ca.crt -out esp32.p12 -passout pass:changeit && cd ..
+java -cp ~/.m2/repository/org/eclipse/paho/org.eclipse.paho.client.mqttv3/1.2.5/org.eclipse.paho.client.mqttv3-1.2.5.jar tools/Sim.java certs/esp32.p12
+```
+
+O jar do Paho já está em `~/.m2` depois de um `mvn compile`. Acrescente `now-only` para enviar só a leitura atual.
 
 ## Notas de desenvolvimento
 

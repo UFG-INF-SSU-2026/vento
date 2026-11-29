@@ -112,8 +112,8 @@ Valores **somente para avaliação** em ambiente local.
 
 | Item | Valor |
 |---|---|
-| Usuário da API | `admin` |
-| Senha da API | `vento-teste-2026` |
+| Conta do aplicativo (papel USER) | `app` / `vento-app-2026` |
+| Conta administrativa (papel ADMIN, fora do app) | `admin` / `vento-teste-2026` |
 | Senha do dono do banco | `TesteDono2026` |
 | Senha do usuário `vento_app` | `TesteApp2026` |
 | Senha dos arquivos `.p12` | `changeit` |
@@ -217,11 +217,16 @@ docker compose stop
 
 Para apagar também os dados do banco e do broker: `docker compose down -v`.
 
+## Configuração remota
+
+O app (aba Ajustes) envia os limiares ao backend (`POST /api/devices/esp32-kelvin-01/config`). O backend publica a configuração cifrada e retida em `despensa/esp32-kelvin-01/config` e acompanha a confirmação em `.../config/ack`. O estado (`PENDENTE`, `APLICADA` ou `REJEITADA`) fica na tabela `device_config`.
+
+- Em um banco criado antes desta versão, aplique o script uma vez: `docker exec vento-postgres psql -U vento -d vento -f /docker-entrypoint-initdb.d/003-configuracao.sql`.
+- Sem o Wokwi, `java -cp <paho-jar> tools/Sim.java certs/esp32.p12 device` faz o papel do firmware para essa troca. Não rode junto com o Wokwi (mesmo client id).
+- Por `curl`, a conta `admin` muda a janela: `POST /api/devices/esp32-kelvin-01/config/admin` com `{"windowMs":60000}` ou `{"reset":true}`.
+
 ## 10. Pendências
 
 | Item | Depende de |
 |---|---|
-| Instalação e execução do APK | App |
-| Usuários USER e ADMIN com credenciais de teste | Backend |
-| Previsão, contexto e envio de configuração pelo backend | Backend |
-| Tabelas novas, incluindo `device_config` | Backend |
+| APK gerado com a CA da demonstração (veja o README, "Aplicativo Android") | App |

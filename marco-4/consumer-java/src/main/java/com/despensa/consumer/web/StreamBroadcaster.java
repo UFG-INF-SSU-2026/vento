@@ -58,6 +58,11 @@ public class StreamBroadcaster {
         return emitter;
     }
 
+    /** Pushes a named event to every open stream (for example "forecast"). Never used for personal data. */
+    public void publish(String eventName, Object data) {
+        send(SseEmitter.event().name(eventName).data(data));
+    }
+
     @Scheduled(fixedRate = 15_000)
     void keepAlive() {
         send(SseEmitter.event().comment("keep-alive"));

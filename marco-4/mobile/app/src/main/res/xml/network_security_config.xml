@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only the project's own CA is trusted (copied to res/raw/vento_ca.crt by the build) and cleartext is off:
+     the app talks to the backend over TLS and rejects any server whose certificate this CA did not sign. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="@raw/vento_ca" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

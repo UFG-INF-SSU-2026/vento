@@ -1,0 +1,10 @@
+*.iml
+.gradle/
+build/
+local.properties
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+# the local CA is copied here at build time (see app/build.gradle.kts); it is generated per machine
+app/src/main/res/raw/

@@ -1,6 +1,7 @@
 package com.despensa.consumer.mqtt;
 
 import com.despensa.consumer.Config;
+import com.despensa.consumer.config.ConfigService;
 import com.despensa.consumer.store.EventLogger;
 import com.despensa.consumer.store.EventRepository;
 import com.despensa.consumer.store.WeightStore;
@@ -28,19 +29,24 @@ public class MqttIngest implements ApplicationRunner {
     private final EventLogger eventLogger;
     private final WeightStore weightStore;
     private final EventRepository repository;
+    private final ConfigService configService;
+    private final MqttPublisher publisher;
 
     private volatile boolean running = true;
     private volatile MqttClient client;
     private Thread thread;
 
     public MqttIngest(TlsSocketFactoryProvider tls, PayloadDecryptor decryptor, DuplicateFilter duplicateFilter,
-                      EventLogger eventLogger, WeightStore weightStore, EventRepository repository) {
+                      EventLogger eventLogger, WeightStore weightStore, EventRepository repository,
+                      ConfigService configService, MqttPublisher publisher) {
         this.tls = tls;
         this.decryptor = decryptor;
         this.duplicateFilter = duplicateFilter;
         this.eventLogger = eventLogger;
         this.weightStore = weightStore;
         this.repository = repository;
+        this.configService = configService;
+        this.publisher = publisher;
     }
 
     @Override
@@ -76,16 +82,18 @@ public class MqttIngest implements ApplicationRunner {
                 // the callback is set before connecting, so messages queued by the broker
                 // for this persistent session are not lost when the connection is established
                 mqtt.setCallback(new TelemetryCallback(mqtt, decryptor, duplicateFilter, eventLogger,
-                        weightStore, repository));
+                        weightStore, repository, configService));
 
                 System.out.println("[INFO] Connecting to " + Config.BROKER_HOST + ":" + Config.BROKER_PORT
                         + " (attempt " + attempt + ")...");
                 mqtt.connect(buildOptions(socketFactory));
                 client = mqtt;
+                publisher.attach(mqtt);
                 System.out.println("[INFO] Connected to broker " + Config.BROKER_HOST + ":" + Config.BROKER_PORT);
 
-                mqtt.subscribe(Config.TOPIC, Config.QOS);
-                System.out.println("[INFO] Subscribed to '" + Config.TOPIC + "' (QoS " + Config.QOS + ")");
+                mqtt.subscribe(new String[]{Config.TOPIC, Config.ACK_TOPIC}, new int[]{Config.QOS, Config.QOS});
+                System.out.println("[INFO] Subscribed to '" + Config.TOPIC + "' and '" + Config.ACK_TOPIC
+                        + "' (QoS " + Config.QOS + ")");
                 System.out.println("[INFO] Logging to " + eventLogger.getLogFile().toAbsolutePath());
                 System.out.println("[INFO] Waiting for events... (Ctrl+C to stop)\n");
                 return;

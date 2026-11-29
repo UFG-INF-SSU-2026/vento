@@ -9,7 +9,7 @@ import java.io.InputStreamReader;
 import java.util.Arrays;
 
 /**
- * Produces the value of {@code api.password.hash} (a bcrypt hash with its {@code {bcrypt}} prefix).
+ * Produces a value for {@code api.app.password.hash} or {@code api.admin.password.hash} (a bcrypt hash with its {@code {bcrypt}} prefix).
  *
  * <p>Run it from the consumer-java folder:
  * {@code mvn -q compile exec:java "-Dexec.mainClass=com.despensa.consumer.security.HashPasswordTool"}
@@ -29,15 +29,15 @@ public final class HashPasswordTool {
             System.err.println("The password must have between " + MIN_LENGTH + " and " + MAX_LENGTH + " characters.");
             System.exit(1);
         }
-        System.out.println("api.password.hash="
+        System.out.println("hash (use it as api.app.password.hash or api.admin.password.hash): "
                 + PasswordEncoderFactories.createDelegatingPasswordEncoder().encode(new String(password)));
         Arrays.fill(password, '\0');
     }
 
     private static char[] readPassword() throws IOException {
         Console console = System.console();
-        if (console != null) return console.readPassword("New dashboard password: ");
-        System.err.print("New dashboard password (typed text is visible): ");
+        if (console != null) return console.readPassword("New password: ");
+        System.err.print("New password (typed text is visible): ");
         String line = new BufferedReader(new InputStreamReader(System.in)).readLine();
         return line == null ? new char[0] : line.toCharArray();
     }

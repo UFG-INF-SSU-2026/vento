@@ -28,7 +28,7 @@ public class EventRepository {
             + "ON CONFLICT (event_id) DO NOTHING";
 
     private static final String SELECT_ALL = "SELECT event_id, entity_id, window_end, last_value, avg_value, "
-            + "state, reason FROM telemetry_events ORDER BY window_end";
+            + "state, reason, received_at FROM telemetry_events ORDER BY window_end";
 
     private final JdbcTemplate jdbc;
 
@@ -93,7 +93,8 @@ public class EventRepository {
                     rows.getTimestamp("window_end").toInstant(),
                     rows.getObject("last_value", Integer.class),
                     avg == null ? null : avg.doubleValue(),
-                    rows.getString("state"), rows.getString("reason"), rows.getString("event_id"));
+                    rows.getString("state"), rows.getString("reason"), rows.getString("event_id"),
+                    rows.getTimestamp("received_at").toInstant());
         });
     }
 

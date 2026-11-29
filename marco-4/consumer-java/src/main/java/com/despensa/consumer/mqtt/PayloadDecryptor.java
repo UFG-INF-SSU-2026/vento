@@ -12,10 +12,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.security.GeneralSecurityException;
+import java.security.SecureRandom;
 import java.util.HexFormat;
 
 /**
- * Decrypts the message content (AES-256-GCM).
+ * Decrypts (telemetry, acknowledgements) and encrypts (configuration) the message content (AES-256-GCM).
  * Message layout: iv (12 bytes) + ciphertext + authentication tag (16 bytes).
  * A message that was altered or forged fails the authentication and is rejected.
  * The key (64 hex characters) is read from the file set by {@code crypto.key.path}.
@@ -27,6 +28,8 @@ public final class PayloadDecryptor {
     private static final int TAG_LENGTH_BITS = 128;
     private static final int TAG_LENGTH_BYTES = TAG_LENGTH_BITS / 8;
     private static final int KEY_LENGTH_BYTES = 32;
+
+    private static final SecureRandom RANDOM = new SecureRandom();
 
     private final SecretKeySpec key;
 
@@ -64,5 +67,21 @@ public final class PayloadDecryptor {
         cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(TAG_LENGTH_BITS, payload, 0, IV_LENGTH));
         byte[] plain = cipher.doFinal(payload, IV_LENGTH, payload.length - IV_LENGTH);
         return new String(plain, StandardCharsets.UTF_8);
+    }
+
+    /**
+     * Encrypts a message to the device with the same layout the telemetry uses: iv (12 bytes, random for each
+     * message) + ciphertext + authentication tag (16 bytes).
+     */
+    public byte[] encrypt(String text) throws GeneralSecurityException {
+        byte[] iv = new byte[IV_LENGTH];
+        RANDOM.nextBytes(iv);
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(TAG_LENGTH_BITS, iv));
+        byte[] encrypted = cipher.doFinal(text.getBytes(StandardCharsets.UTF_8));
+        byte[] message = new byte[IV_LENGTH + encrypted.length];
+        System.arraycopy(iv, 0, message, 0, IV_LENGTH);
+        System.arraycopy(encrypted, 0, message, IV_LENGTH, encrypted.length);
+        return message;
     }
 }

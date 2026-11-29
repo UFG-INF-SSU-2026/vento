@@ -10,7 +10,9 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-vento}
       APP_DB_USER: ${APP_DB_USER:-vento_app}
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:-TesteApp2026}
+      # conta administrativa (admin) e conta do aplicativo (app)
       SENHA_API: ${SENHA_API:-vento-teste-2026}
+      SENHA_APP: ${SENHA_APP:-vento-app-2026}
     volumes:
       - ./:/projeto
 

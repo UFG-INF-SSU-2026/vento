@@ -8,6 +8,7 @@ public final class Config {
     public static final int BROKER_PORT = 8883;
     public static final String BROKER_URL = "ssl://" + BROKER_HOST + ":" + BROKER_PORT;
     public static final String TOPIC = "despensa/+/telemetria";
+    public static final String ACK_TOPIC = "despensa/+/config/ack";
     public static final String CLIENT_ID = "despensa-consumer-java";
     public static final int QOS = 1;
     public static final int RETRY_DELAY_SECONDS = 5;

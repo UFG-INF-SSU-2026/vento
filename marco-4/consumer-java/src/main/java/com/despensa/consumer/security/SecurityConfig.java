@@ -35,7 +35,8 @@ public class SecurityConfig {
 
     public static final String SESSION_COOKIE = "__Host-JSESSIONID";
 
-    private static final Set<String> ALLOWED_HOSTS = Set.of("localhost", "127.0.0.1", "[::1]");
+    public static final String ROLE_USER = "USER";
+    public static final String ROLE_ADMIN = "ADMIN";
 
     private static final String CONTENT_SECURITY_POLICY = "default-src 'none'; script-src 'self'; "
             + "style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; "
@@ -49,7 +50,11 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/", "/index.html", "/dashboard.css", "/dashboard.js",
                                 "/favicon.ico", "/api/csrf").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/login").permitAll()
-                        .anyRequest().authenticated())
+                        // administrative routes: the app user (USER) gets 403, only ADMIN gets in
+                        .requestMatchers("/api/admin/**").hasRole(ROLE_ADMIN)
+                        // admin part of the remote configuration API (docs/contract.md)
+                        .requestMatchers("/api/devices/*/config/admin").hasRole(ROLE_ADMIN)
+                        .anyRequest().hasAnyRole(ROLE_USER, ROLE_ADMIN))
                 // the page is the login screen, so no generated login page is exposed
                 .formLogin(login -> login
                         .loginPage("/")
@@ -75,11 +80,19 @@ public class SecurityConfig {
         return http.build();
     }
 
-    /** The single dashboard user. The password is stored only as a hash (see HashPasswordTool). */
+    /**
+     * Two users with different permissions. {@code app} (role USER) is the account the mobile app logs in
+     * with: it reads data and sends its context. {@code admin} (role ADMIN) also reaches {@code /api/admin/**};
+     * its credentials are never inside the app. Passwords are stored only as hashes (see HashPasswordTool).
+     */
     @Bean
-    UserDetailsService userDetailsService(@Value("${api.user}") String user,
-                                          @Value("${api.password.hash}") String passwordHash) {
-        return new InMemoryUserDetailsManager(User.withUsername(user).password(passwordHash).roles("USER").build());
+    UserDetailsService userDetailsService(@Value("${api.app.user}") String appUser,
+                                          @Value("${api.app.password.hash}") String appPasswordHash,
+                                          @Value("${api.admin.user}") String adminUser,
+                                          @Value("${api.admin.password.hash}") String adminPasswordHash) {
+        return new InMemoryUserDetailsManager(
+                User.withUsername(appUser).password(appPasswordHash).roles(ROLE_USER).build(),
+                User.withUsername(adminUser).password(adminPasswordHash).roles(ROLE_ADMIN).build());
     }
 
     /** Delegating encoder: the hash carries its algorithm, like {@code {bcrypt}$2a$...}. */
@@ -89,13 +102,14 @@ public class SecurityConfig {
     }
 
     /**
-     * Rejects (400) any request with another Host header, such as DNS rebinding, and any method
+     * Rejects (400) any request whose Host header is not in {@code api.allowed-hosts}, such as DNS rebinding, and any method
      * other than GET, HEAD and POST.
      */
     @Bean
-    StrictHttpFirewall httpFirewall() {
+    StrictHttpFirewall httpFirewall(
+            @Value("${api.allowed-hosts:localhost,127.0.0.1,[::1]}") Set<String> allowedHosts) {
         StrictHttpFirewall firewall = new StrictHttpFirewall();
-        firewall.setAllowedHostnames(ALLOWED_HOSTS::contains);
+        firewall.setAllowedHostnames(allowedHosts::contains);
         firewall.setAllowedHttpMethods(List.of("GET", "HEAD", "POST"));
         return firewall;
     }

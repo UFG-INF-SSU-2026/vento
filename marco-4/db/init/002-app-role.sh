@@ -13,4 +13,7 @@ ALTER ROLE :"app_user" PASSWORD :'app_password';
 
 REVOKE ALL ON TABLE telemetry_events FROM :"app_user";
 GRANT SELECT, INSERT ON TABLE telemetry_events TO :"app_user";
+
+REVOKE ALL ON TABLE forecasts, context_events FROM :"app_user";
+GRANT SELECT, INSERT ON TABLE forecasts, context_events TO :"app_user";
 SQL

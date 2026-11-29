@@ -1,6 +1,7 @@
 package com.despensa.consumer.mqtt;
 
 import com.despensa.consumer.Config;
+import com.despensa.consumer.config.ConfigService;
 import com.despensa.consumer.store.EventLogger;
 import com.despensa.consumer.store.EventRepository;
 import com.despensa.consumer.store.WeightSample;
@@ -27,15 +28,18 @@ public class TelemetryCallback implements MqttCallbackExtended {
     private final EventLogger eventLogger;
     private final WeightStore weightStore;
     private final EventRepository repository;
+    private final ConfigService configService;
 
     public TelemetryCallback(MqttClient client, PayloadDecryptor decryptor, DuplicateFilter duplicateFilter,
-                             EventLogger eventLogger, WeightStore weightStore, EventRepository repository) {
+                             EventLogger eventLogger, WeightStore weightStore, EventRepository repository,
+                             ConfigService configService) {
         this.client = client;
         this.decryptor = decryptor;
         this.duplicateFilter = duplicateFilter;
         this.eventLogger = eventLogger;
         this.weightStore = weightStore;
         this.repository = repository;
+        this.configService = configService;
     }
 
     @Override
@@ -43,7 +47,7 @@ public class TelemetryCallback implements MqttCallbackExtended {
         if (!reconnect) return;
         System.out.println("[INFO] Reconnected to broker, subscribing again...");
         try {
-            client.subscribe(Config.TOPIC, Config.QOS);
+            client.subscribe(new String[]{Config.TOPIC, Config.ACK_TOPIC}, new int[]{Config.QOS, Config.QOS});
         } catch (MqttException e) {
             System.err.println("[ERROR] Re-subscribe failed: " + e.getMessage());
         }
@@ -61,6 +65,10 @@ public class TelemetryCallback implements MqttCallbackExtended {
             raw = decryptor.decrypt(message.getPayload());
         } catch (GeneralSecurityException e) {
             System.err.println("[WARN] Message discarded on " + topic + ": could not decrypt or authenticate (" + e.getMessage() + ")");
+            return;
+        }
+        if (topic.endsWith("/config/ack")) {
+            handleAck(topic, raw);
             return;
         }
         try {
@@ -92,5 +100,16 @@ public class TelemetryCallback implements MqttCallbackExtended {
 
     @Override
     public void deliveryComplete(IMqttDeliveryToken token) {
+    }
+
+    /** topic: despensa/{deviceId}/config/ack */
+    private void handleAck(String topic, String raw) {
+        String[] parts = topic.split("/");
+        if (parts.length != 4) return;
+        try {
+            configService.onAck(parts[1], new JSONObject(raw));
+        } catch (JSONException e) {
+            System.err.println("[WARN] Non-JSON acknowledgement on " + topic + ": " + raw);
+        }
     }
 }
