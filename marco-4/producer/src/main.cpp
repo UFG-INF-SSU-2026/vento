@@ -9,6 +9,7 @@
 #include <ArduinoJson.h>
 #include <Preferences.h>
 #include "validacao_config.h"
+#include "fila_eventos.h"
 
 // ── cells (one potentiometer simulates one load cell) ────────────────────────
 #define NUM_CELLS 3
@@ -43,6 +44,9 @@ Preferences armazenamento;
 // a mensagem recebida é apenas guardada aqui e processada no loop()
 uint8_t mensagemPendente[TAMANHO_MAXIMO_MENSAGEM];
 size_t  tamanhoPendente = 0;
+
+// eventos aguardando o broker aceitar a publicação (ficam na RAM)
+FilaEventos filaEventos;
 
 // ── MQTT client ───────────────────────────────────────────────────────────────
 WiFiClientSecure wifiClient;
@@ -154,6 +158,22 @@ void connectMQTT() {
   }
 }
 
+// tenta reconectar uma vez a cada 2 s, sem prender o loop(): as leituras continuam
+// e os eventos ficam na fila até o broker voltar
+void reconectarSemBloquear() {
+  static unsigned long ultimaTentativa = 0;
+  if (millis() - ultimaTentativa < 2000) return;
+  ultimaTentativa = millis();
+  if (!mqttClient.connect(DEVICE_ID)) return;
+  Serial.println("{\"info\":\"MQTT reconnected\"}");
+  if (mqttClient.subscribe(TOPICO_CONFIG, MQTT_QOS)) {
+    Serial.println("{\"info\":\"Config subscribed\"}");
+  } else {
+    Serial.println("{\"info\":\"Config subscribe failed\"}");
+    mqttClient.disconnect();
+  }
+}
+
 // ── window ────────────────────────────────────────────────────────────────────
 void openWindow(Cell& cell, time_t startTime) {
   cell.windowStart   = startTime;
@@ -254,6 +274,8 @@ size_t encryptPayload(const String& plain, uint8_t* out, size_t outSize) {
 }
 
 
+
+
 void publishEvent(Cell& cell, const char* reason) {
   time_t now = time(nullptr);
   cell.sequence++;
@@ -261,23 +283,41 @@ void publishEvent(Cell& cell, const char* reason) {
   String json = buildEventJson(cell, reason, now);
   Serial.println(json);
 
-  if (mqttClient.connected()) {
-    uint8_t encrypted[640];
-    size_t encryptedLength = encryptPayload(json, encrypted, sizeof(encrypted));
-    if (encryptedLength == 0) {
-      Serial.println("{\"info\":\"Payload encryption failed\"}");
-    } else {
-      String topic = String("despensa/") + cell.entityId + "/telemetria";
-      if (!mqttClient.publish(topic.c_str(), (const char*)encrypted, (int)encryptedLength, false, MQTT_QOS)) {
-        Serial.print("{\"info\":\"MQTT publish failed, error=");
-        Serial.print((int)mqttClient.lastError());
-        Serial.println("\"}");
-      }
-    }
+  // o evento vai para a fila com o eventId e os horários originais; quem publica é enviarFila()
+  String topic = String("despensa/") + cell.entityId + "/telemetria";
+  ResultadoEmpilhar resultado = empilhar(filaEventos, topic.c_str(), json.c_str());
+  if (resultado == EMPILHADO_DESCARTANDO_MAIS_ANTIGO) {
+    Serial.println("{\"info\":\"Event queue full, oldest event discarded\"}");
+  } else if (resultado == RECUSADO_TAMANHO) {
+    Serial.println("{\"info\":\"Event too large for the queue, discarded\"}");
   }
 
-  // the next window starts exactly where this one ended (no overlap)
+  // o evento já está guardado, então a próxima janela pode começar (sem sobreposição)
   openWindow(cell, now);
+}
+
+// publica o evento mais antigo da fila e só o remove quando o broker aceita (QoS 1)
+void enviarFila() {
+  static unsigned long proximaTentativa = 0;
+  const EntradaFila* entrada = frenteDaFila(filaEventos);
+  if (entrada == nullptr || !mqttClient.connected()) return;
+  if (millis() < proximaTentativa) return;
+
+  uint8_t cifrado[TAMANHO_MAXIMO_MENSAGEM];
+  size_t tamanho = encryptPayload(String(entrada->json), cifrado, sizeof(cifrado));
+  if (tamanho == 0) {
+    Serial.println("{\"info\":\"Payload encryption failed, event discarded\"}");
+    removerDaFila(filaEventos);
+    return;
+  }
+  if (mqttClient.publish(entrada->topico, (const char*)cifrado, (int)tamanho, false, MQTT_QOS)) {
+    removerDaFila(filaEventos);
+  } else {
+    Serial.print("{\"info\":\"MQTT publish failed, event kept in queue, error=");
+    Serial.print((int)mqttClient.lastError());
+    Serial.println("\"}");
+    proximaTentativa = millis() + 2000;
+  }
 }
 
 // ── configuração remota ───────────────────────────────────────────────────────
@@ -310,7 +350,7 @@ void carregarConfiguracao() {
       && faixaValida(salva.thresholdWarning, salva.thresholdCritical, salva.windowMs)) {
     configuracao = salva;
   }
-  Serial.printf("{\"info\":\"Config version=%u warning=%d critical=%d windowMs=%u\"}\n",
+  Serial.printf("{\"info\":\"Config version=%u warning=%d critical=%d windowMs=%u\"}\r\n",
                 (unsigned)configuracao.configVersion, (int)configuracao.thresholdWarning,
                 (int)configuracao.thresholdCritical, (unsigned)configuracao.windowMs);
 }
@@ -440,7 +480,7 @@ void processCell(Cell& cell) {
   }
 
   addReadingToWindow(cell, weight, valid);
-  Serial.printf("[READ] %s | %d g | %s\n", cell.entityId, weight, getStateName(cell.state));
+  Serial.printf("[READ] %s | %d g | %s\r\n", cell.entityId, weight, getStateName(cell.state));
 
   if (stateChanged) {
     publishEvent(cell, "STATE_CHANGE");
@@ -479,9 +519,10 @@ void setup() {
 }
 
 void loop() {
-  if (!mqttClient.connected()) connectMQTT();
+  if (!mqttClient.connected()) reconectarSemBloquear();
   mqttClient.loop();
   processarConfiguracao();
+  enviarFila();
 
   if (millis() - lastTickAt < READ_INTERVAL_MS) return;
   lastTickAt = millis();
