@@ -55,6 +55,7 @@ class UiStateAndFormatTest {
         assertEquals("Contexto: Em casa", contextMessage("EM_CASA", null))
         assertEquals("Localização antiga ignorada pelo servidor", contextMessage("EM_CASA", "STALE_SAMPLE"))
         assertEquals("Localização imprecisa, contexto mantido", contextMessage("EM_CASA", "LOW_ACCURACY"))
+        assertEquals("Localização atrasada ignorada, contexto mantido", contextMessage("NO_MERCADO", "OUT_OF_ORDER"))
     }
 }
 

@@ -11,13 +11,14 @@ O Marco 4 parte da base do Marco 3 (ESP32, Mosquitto com mTLS, consumer em Sprin
 
 | Item | Descrição | Situação |
 |---|---|---|
-| Previsão de estoque | O backend calcula dias restantes, data prevista e prioridade | Implementado (backend) |
+| Previsão de estoque | O backend calcula dias restantes, data prevista e prioridade, e o app mostra | Implementado |
 | App móvel | Login, estoque ao vivo, previsão, lista de compras e envio de configuração | Implementado |
 | Contexto | A localização do celular indica a entrada no mercado e gera a lista de compras | Implementado |
 | Configuração remota | O backend envia parâmetros cifrados ao ESP32, que aplica, salva e confirma | Implementado: app → backend → ESP32 → confirmação (aba Ajustes do app) |
 | Fila de reenvio no firmware | Com o broker fora do ar, o ESP32 continua lendo e guarda até 30 eventos, que reenvia em ordem com o identificador e os horários originais | Implementado |
 | Papéis de acesso | USER altera limiares. ADMIN altera a janela de envio e faz reset | Implementados, incluindo as rotas de configuração |
-| Testes e documentação | Testes automatizados, diagramas, contrato e evidências de falha e recuperação | Testes do backend e do app prontos |
+| Ordem das localizações | O backend ordena as leituras pelo horário em que foram feitas: uma localização atrasada na rede não substitui a atual | Implementado (`OUT_OF_ORDER`) |
+| Testes e documentação | Testes automatizados (unitários e de integração da API), diagramas, contrato e evidências de falha e recuperação | Implementados |
 
 
 ## Como executar
@@ -149,10 +150,10 @@ As coordenadas de casa são `context.home.*` e as dos mercados são `context.mar
 
 | Comando | Cobre |
 |---|---|
-| `cd consumer-java && mvn test` | Regra de contexto, previsão, lista de compras, produtor de previsão, papéis e CSRF, segurança de sessão, consumo diário e repositórios em PostgreSQL real (Testcontainers; exige Docker) |
+| `cd consumer-java && mvn test` | 98 testes. Integração da API (`ApiIntegrationTest`, Spring completo e PostgreSQL real): identidade inválida (401), operação sem permissão (403), histórico após reinício, recuperação com o banco fora do ar e localização atrasada. Também: regra de contexto, previsão, lista de compras, produtor de previsão, papéis e CSRF, segurança de sessão, consumo diário e repositórios em PostgreSQL real (Testcontainers; exige Docker) |
 | `cd mobile && ./gradlew testDebugUnitTest` | Cliente da API (login com CSRF, parsing, falhas, SSE), limitador de envio, estado e textos da interface |
 
-Relatórios: `marco-4/consumer-java/target/surefire-reports/` e `marco-4/mobile/app/build/test-results/testDebugUnitTest/`. O `docker compose up --build` compila o backend sem rodar os testes.
+Resultados do último `mvn test`: 98 testes, 0 falhas (8 em `ApiIntegrationTest`). Relatórios: `marco-4/consumer-java/target/surefire-reports/` e `marco-4/mobile/app/build/test-results/testDebugUnitTest/`. O `docker compose up --build` compila o backend sem rodar os testes.
 
 O firmware não tem testes automatizados próprios: ele é verificado por execução no Wokwi.
 

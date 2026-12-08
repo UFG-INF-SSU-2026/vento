@@ -44,6 +44,7 @@ fun contextMessage(context: String, ignoredReason: String?): String = when (igno
     null -> "Contexto: ${contextLabel(context)}"
     "STALE_SAMPLE" -> "Localização antiga ignorada pelo servidor"
     "LOW_ACCURACY" -> "Localização imprecisa, contexto mantido"
+    "OUT_OF_ORDER" -> "Localização atrasada ignorada, contexto mantido"
     else -> "Amostra ignorada ($ignoredReason)"
 }
 

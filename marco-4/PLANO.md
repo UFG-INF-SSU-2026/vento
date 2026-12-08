@@ -8,13 +8,13 @@ Projeto Vento (Software para Sistemas Ubíquos, UFG). Entrega do Marco 4: **sext
 
 | Item obrigatório | Situação |
 |---|---|
-| APK integrado | O código mobile não está no repositório |
-| Persistência | Postgres pronto; falta a parte temporal (opcional) |
-| Testes automatizados | Só existem 2 classes de teste |
-| Documentação de implantação | O README do marco-3 serve de base |
-| Artigo de 10 a 15 páginas | Não existe |
-| Dois produtores, decisão e resposta, mudança de contexto | O ESP32 é o único produtor hoje |
-| Vídeo de até 15 min, com todos participando | Falta |
+| APK integrado | Pronto: código em `marco-4/mobile` |
+| Persistência | Pronta: PostgreSQL; a parte temporal (TimescaleDB) era opcional e não foi implementada |
+| Testes automatizados | Prontos: unitários e de integração da API (`ApiIntegrationTest`, com PostgreSQL real), mais os do app |
+| Documentação de implantação | Pronta: `docs/implantacao.md` |
+| Dois produtores, decisão e resposta, mudança de contexto | Prontos: ESP32 e previsão do backend; contexto por localização; configuração de volta ao ESP32 |
+| Artigo de 10 a 15 páginas | Feito |
+| Vídeo de até 15 min, com todos participando | Feito |
 
 ## Decisões de design
 

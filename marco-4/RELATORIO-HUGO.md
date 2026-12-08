@@ -14,7 +14,7 @@ Escopo: backend Java, aplicativo Android e testes, seguindo o `docs/contract.md`
 | Docker com duas contas (`app` e `admin`) | Pronto | `docker/preparar.sh`, `docker-compose.yml` |
 | Aplicativo Android (login, estoque, previsão, compras, GPS, notificação, falha e reconexão, **aba Ajustes** para os limiares) | Pronto | `mobile/` |
 | Vários mercados (`context.markets[N]`) e frescor do dado pelo horário de chegada, não pelo relógio do ESP32 | Pronto | `ContextProperties.java`, `WeightSample.java` |
-| Testes | 87 no backend e 22 no app, todos passando | `src/test`, `mobile/app/src/test` |
+| Testes | 98 no backend (8 de integração da API) e 22 no app | `src/test`, `mobile/app/src/test` |
 
 ## Verificado nesta rodada
 

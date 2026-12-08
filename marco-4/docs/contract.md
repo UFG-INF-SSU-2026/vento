@@ -392,7 +392,8 @@ Além dos campos do contrato, o evento traz `schemaVersion` (1), `producer` (`ba
 Resposta com campos extras: `context` (`EM_CASA`, `NO_MERCADO`, `EM_TRANSITO` ou `DESCONHECIDO`), `changed`, `ignoredReason`, `validUntil` e `shouldNotify` (no mercado e com pelo menos um item de leitura fresca). Cada item da lista traz também `currentGrams`, `daysRemaining`, `predictedEndDate` e `stale`.
 
 - Nomes e raios de casa: `context.home.lat`, `context.home.lon`, `context.home.radius-meters`, além dos de mercado.
-- Amostra com mais de 5 min (`context.validity-seconds`): ignorada, `ignoredReason = STALE_SAMPLE`. Precisão pior que 150 m (`context.max-accuracy-meters`): `LOW_ACCURACY`. Nos dois casos o contexto anterior é mantido.
+- Amostra com mais de 5 min (`context.validity-seconds`): ignorada, `ignoredReason = STALE_SAMPLE`. Precisão pior que 150 m (`context.max-accuracy-meters`): `LOW_ACCURACY`. Amostra com `timestamp` anterior ao da última amostra aceita do mesmo usuário: `OUT_OF_ORDER`. Nos três casos o contexto anterior é mantido.
+- Ordem pelo horário da leitura, não pela chegada: se o celular saiu de casa e chegou ao mercado, uma leitura "em casa" que ficou atrasada na rede e chega depois é ignorada e não faz o contexto voltar para casa. Horários iguais são aceitos. A amostra ignorada continua gravada em `context_events`, com o motivo.
 - Histerese: entrar num lugar exige estar dentro do raio; sair exige passar de `raio x context.exit-margin` (1,2).
 - O contexto expira 5 min depois da amostra que o criou e volta a `DESCONHECIDO`.
 - `400` para campo faltando, valor fora da faixa ou `timestamp` mais de 60 s no futuro.

@@ -16,13 +16,15 @@ import java.util.Map;
  * Keeps the current context of each user, fed by the location samples of the phone (the phone is the
  * context producer). A context is valid only for {@code validitySeconds} after its sample: with no new
  * sample it falls back to DESCONHECIDO, so an old "no mercado" never triggers a notification.
+ * Samples are ordered by the time of the reading, not by arrival: one older than the newest accepted
+ * sample is ignored ({@code OUT_OF_ORDER}), so a delayed "em casa" never overrides the current "no mercado".
  */
 @Service
 public class ContextService {
 
     private static final Duration MAX_CLOCK_SKEW = Duration.ofSeconds(60);
 
-    private record State(UserContext context, Instant validUntil) {
+    private record State(UserContext context, Instant sampledAt, Instant validUntil) {
     }
 
     private final ContextProperties properties;
@@ -49,10 +51,14 @@ public class ContextService {
         }
 
         UserContext previous = current(username);
+        State last = byUser.get(username);
         ContextDecision decision = rule.decide(sample, previous, now);
+        if (decision.accepted() && last != null && sample.sampledAt().isBefore(last.sampledAt())) {
+            decision = ContextDecision.ignored(previous, "OUT_OF_ORDER");
+        }
         boolean changed = decision.accepted() && decision.context() != previous;
         if (decision.accepted()) {
-            byUser.put(username, new State(decision.context(),
+            byUser.put(username, new State(decision.context(), sample.sampledAt(),
                     sample.sampledAt().plusSeconds(properties.validitySeconds())));
         }
         try {

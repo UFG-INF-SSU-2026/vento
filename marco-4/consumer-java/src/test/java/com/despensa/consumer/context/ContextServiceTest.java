@@ -112,6 +112,44 @@ class ContextServiceTest {
     }
 
     @Test
+    void olderSampleArrivingLateDoesNotReplaceTheNewerOne() {
+        // left home at T0, arrived at the market 60 s later; the "at home" reading of T0+10 was stuck in the network
+        service.submit("app", home());
+        clock.advanceSeconds(60);
+        service.submit("app", market());
+        clock.advanceSeconds(5);
+        LocationSample delayedHome = new LocationSample(0, 0, 10, T0.plusSeconds(10));
+
+        ContextResult result = service.submit("app", delayedHome);
+
+        assertEquals("OUT_OF_ORDER", result.ignoredReason());
+        assertFalse(result.changed());
+        assertEquals(UserContext.NO_MERCADO, result.context());
+        assertEquals(UserContext.NO_MERCADO, service.current("app"));
+        // the validity still counts from the newest sample, not from the late one
+        assertEquals(T0.plusSeconds(60 + 300), result.validUntil());
+        // the late reading is stored with the reason, and the context of the record stays the current one
+        verify(repository).save(eq("app"), eq(delayedHome), eq(UserContext.NO_MERCADO), eq(false), eq("OUT_OF_ORDER"));
+    }
+
+    @Test
+    void sampleWithTheSameTimeAsTheLastOneIsStillAccepted() {
+        service.submit("app", market());
+        LocationSample sameTime = new LocationSample(0, 0.0100, 10, clock.instant());
+        assertEquals(null, service.submit("app", sameTime).ignoredReason());
+    }
+
+    @Test
+    void lowAccuracySampleDoesNotAdvanceTheOrder() {
+        service.submit("app", home());
+        clock.advanceSeconds(30);
+        // inconclusive newer sample: ignored, so it must not make an older but valid sample look late
+        service.submit("app", new LocationSample(0, 0, 500, clock.instant()));
+        LocationSample olderValid = new LocationSample(0, 0.0100, 10, T0.plusSeconds(10));
+        assertEquals(null, service.submit("app", olderValid).ignoredReason());
+    }
+
+    @Test
     void usersDoNotShareContext() {
         service.submit("app", market());
         assertEquals(UserContext.DESCONHECIDO, service.current("someone-else"));
