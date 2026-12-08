@@ -2,17 +2,11 @@
 title Marco 4: Arquitetura de componentes
 
 skinparam componentStyle rectangle
-skinparam component {
-  BackgroundColor<<previsto>> #FFF3CD
-}
-skinparam database {
-  BackgroundColor<<previsto>> #FFF3CD
-}
-
 node "Wokwi (simulador)" {
   component "ESP32 esp32-kelvin-01\nProdutor 1: telemetria" as esp32 {
     [3 potenciômetros\nsimulam 3 células de carga] as potenciometros
     [Máquina de estados por célula\ne janela de envio] as estados
+    [Fila de reenvio\n30 eventos, na RAM] as fila
     [Configuração remota\nvalida faixa e versão] as configuracao
     [Cliente MQTT com mTLS\ne cifragem AES-256-GCM] as clienteEsp
     database "NVS\nconfiguração salva" as nvs
@@ -25,18 +19,18 @@ node "Máquina local (Docker Compose)" {
   component "Backend Spring Boot\nProdutor 2: previsão" as backend {
     [Ingestão MQTT\ndecifra e descarta duplicatas] as ingestao
     [API HTTPS e SSE\nSpring Security] as api
-    [ForecastService\nprevisao.estoque] as previsao <<previsto>>
-    [ContextRule\nlista de compras] as contexto <<previsto>>
-    [ConfigPublisher\nPENDENTE e APLICADA] as publicador <<previsto>>
-    [Papéis USER e ADMIN] as papeis <<previsto>>
+    [ForecastService\nprevisao.estoque] as previsao
+    [ContextRule\nlista de compras] as contexto
+    [ConfigPublisher\nPENDENTE e APLICADA] as publicador
+    [Papéis USER e ADMIN] as papeis
   }
   database "PostgreSQL\ntelemetry_events" as banco
-  database "forecasts\ncontext_events\ndevice_config" as tabelasNovas <<previsto>>
+  database "forecasts\ncontext_events\ndevice_config" as tabelasNovas
   folder "certs/ (fora do Git)" as certificados
 }
 
 node "Celular" {
-  component "App móvel (APK)" as app <<previsto>> {
+  component "App móvel (APK)" as app {
     [Estoque, previsão,\nlista de compras e configuração] as telas
     [GPS e geofence] as gps
     [Notificação] as notificacao
@@ -47,7 +41,8 @@ actor "Usuário" as usuario
 cloud "pool.ntp.org" as ntp
 
 potenciometros --> estados : peso (g)
-estados --> clienteEsp : resumo e mudança de estado
+estados --> fila : resumo e mudança de estado
+fila --> clienteEsp : evento mais antigo,\nremovido só após o broker aceitar
 clienteEsp --> configuracao : config decifrada
 configuracao --> estados : limiares e janela
 configuracao --> nvs : salva e carrega
@@ -78,8 +73,4 @@ certificados ..> broker : CA e certificado
 certificados ..> backend : keystores e chave do conteúdo
 certificados ..> esp32 : certs.h
 
-legend right
-  Itens em amarelo: previstos no plano,
-  ainda não implementados.
-endlegend
 @enduml

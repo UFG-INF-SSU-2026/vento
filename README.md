@@ -23,14 +23,15 @@ Nas atividades práticas, o sistema é construído por partes, em forma de prot�
 | Entrega | O que traz |
 |---|---|
 | Marco 3 | Comunicação protegida com certificados dos dois lados (mTLS), permissões por tópico (ACL) e conteúdo cifrado (AES-256-GCM), além do consumidor Java com banco PostgreSQL e API HTTPS com login |
-| Marco 4 (em andamento) | Configuração remota do ESP32 (limites de atenção e crítico e janela de envio) com confirmação de aplicação, recuperação da configuração após reinício por mensagem retida e execução do banco, broker e backend com Docker |
+| Marco 4 (em andamento) | Aplicativo Android, previsão de término do estoque, contexto de localização com lista de compras, configuração remota do ESP32 com confirmação, fila de reenvio de eventos no firmware, perfis de acesso (USER e ADMIN) e execução do banco, broker e backend com Docker |
 
+Ciclo fechado no Marco 4: `ESP32 → backend → app → configuração → ESP32`. Pendentes: relatório final, artigo e vídeo.
 
 ## Como executar
 
 A versão mais recente está na pasta `marco-4`:
 
-1. [README do Marco 4](marco-4/README.md): como subir o projeto com Docker ou manualmente.
+1. [README do Marco 4](marco-4/README.md): como subir o projeto com Docker ou manualmente e como instalar o aplicativo.
 2. [Guia de implantação](marco-4/docs/implantacao.md): versões das ferramentas, certificados e credenciais de teste.
 3. [Contrato das mensagens](marco-4/docs/contract.md): tópicos, formatos e regras.
 
@@ -44,7 +45,7 @@ vento/
   atividade-03-kelvin-oliveira-202105042/      Protótipo individual (Kelvin)
   marco-2/                                     Integração ESP32, MQTT e consumidor Java
   marco-3/                                     Segurança e criptografia da integração
-  marco-4/                                     Configuração remota e execução com Docker
+  marco-4/                                     Aplicativo, previsão, contexto e configuração remota
   README.md
 ```
 

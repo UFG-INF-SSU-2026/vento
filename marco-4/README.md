@@ -3,7 +3,7 @@
 Disciplina: Software para Sistemas Ubíquos (UFG), Prof. Dr. Otávio Calaça Xavier
 Integrantes: Kelvin de Oliveira e Hugo Santos
 
-## O que será implementado
+## O que foi implementado
 
 O Marco 4 parte da base do Marco 3 (ESP32, Mosquitto com mTLS, consumer em Spring Boot e PostgreSQL) e fecha o ciclo:
 
@@ -12,67 +12,17 @@ O Marco 4 parte da base do Marco 3 (ESP32, Mosquitto com mTLS, consumer em Sprin
 | Item | Descrição | Situação |
 |---|---|---|
 | Previsão de estoque | O backend calcula dias restantes, data prevista e prioridade | Implementado (backend) |
-| App móvel | Login, estoque ao vivo, previsão, lista de compras e envio de configuração | Implementado, exceto o envio de configuração |
+| App móvel | Login, estoque ao vivo, previsão, lista de compras e envio de configuração | Implementado |
 | Contexto | A localização do celular indica a entrada no mercado e gera a lista de compras | Implementado |
-| Configuração remota | O backend envia parâmetros cifrados ao ESP32, que aplica, salva e confirma | Pronto: app → backend → ESP32 → confirmação (aba Ajustes do app) |
-| Papéis de acesso | USER altera limiares. ADMIN altera a janela de envio e faz reset | Prontos, incluindo as rotas de configuração |
-| Testes e documentação | Testes automatizados, diagramas, contrato e evidências de falha e recuperação | Testes do backend e do app prontos; evidências de falha e recuperação pendentes |
+| Configuração remota | O backend envia parâmetros cifrados ao ESP32, que aplica, salva e confirma | Implementado: app → backend → ESP32 → confirmação (aba Ajustes do app) |
+| Fila de reenvio no firmware | Com o broker fora do ar, o ESP32 continua lendo e guarda até 30 eventos, que reenvia em ordem com o identificador e os horários originais | Implementado |
+| Papéis de acesso | USER altera limiares. ADMIN altera a janela de envio e faz reset | Implementados, incluindo as rotas de configuração |
+| Testes e documentação | Testes automatizados, diagramas, contrato e evidências de falha e recuperação | Testes do backend e do app prontos |
 
-
-## Pré-requisitos
-
-| Ferramenta | Uso |
-|---|---|
-| Git for Windows | Código e script de certificados (bash e OpenSSL) |
-| Docker Desktop | Banco PostgreSQL |
-| JDK 17 ou superior e Maven | Consumer |
-| Mosquitto | Broker |
-| VS Code com PlatformIO IDE e Wokwi (licença ativa) | Producer |
-
-Os comandos abaixo são para **PowerShell no Windows**, a partir da pasta `marco-4`. Para Linux e macOS, consulte `../marco-3/README.md`.
-
-## Preparação (somente na primeira vez)
-
-Certificados, senhas e arquivos locais não vão para o Git. Cada pessoa gera os seus.
-
-### 1. Certificados
-
-```powershell
-.\generate-certs.cmd
-```
-
-Cria a pasta `certs/` e o arquivo `producer/src/certs.h`.
-
-### 2. Arquivo `.env`
-
-```powershell
-Copy-Item .env.example .env
-notepad .env
-```
-
-Defina suas senhas em `POSTGRES_PASSWORD` e `APP_DB_PASSWORD`.
-
-### 3. Arquivo `consumer.properties`
-
-```powershell
-Copy-Item .\consumer-java\consumer.example.properties .\consumer-java\consumer.properties
-cd consumer-java
-mvn -q compile exec:java "-Dexec.mainClass=com.despensa.consumer.security.HashPasswordTool"
-notepad consumer.properties
-cd ..
-```
-
-No arquivo, preencha:
-
-| Chave | Valor |
-|---|---|
-| `db.password` | O mesmo de `APP_DB_PASSWORD` do `.env` |
-| `api.app.password.hash` | Hash da senha da conta `app`, a que o aplicativo usa (a ferramenta imprime `{bcrypt}...`; senha de 10 a 72 caracteres) |
-| `api.admin.password.hash` | Hash da senha da conta `admin`. Rode a ferramenta de novo para gerar o segundo hash |
 
 ## Como executar
 
-Escolha **uma** das opções. Não use as duas ao mesmo tempo, porque disputam as mesmas portas. Comandos em PowerShell, dentro de `marco-4`.
+Escolha **uma** das opções. Não use as duas ao mesmo tempo, porque disputam as mesmas portas. Comandos em PowerShell no Windows, dentro de `marco-4`. Os caminhos citados no texto partem da raiz do projeto. Para Linux e macOS com Docker, veja [marco-4/docs/implantacao.md](/marco-4/docs/implantacao.md) (ainda não testado).
 
 | Opção | Quando usar | O que instalar |
 |---|---|---|
@@ -97,7 +47,7 @@ docker compose logs -f consumer
 
 **Encerrar:** `docker compose down`
 
-Detalhes em [docs/implantacao.md](docs/implantacao.md).
+Um arquivo `.env`, se existir, tem prioridade sobre os valores de teste (modelo em `marco-4/.env.example`). Detalhes em [marco-4/docs/implantacao.md](/marco-4/docs/implantacao.md).
 
 ### Opção 2: manual, sem Docker
 
@@ -118,6 +68,7 @@ $psql = "C:\Program Files\PostgreSQL\16\bin\psql.exe"
 & $psql -U postgres -d vento -f db\init\001-schema.sql
 & $psql -U postgres -d vento -c "CREATE ROLE vento_app LOGIN PASSWORD 'TesteApp2026';"
 & $psql -U postgres -d vento -c "GRANT SELECT, INSERT ON telemetry_events, forecasts, context_events TO vento_app;"
+& $psql -U postgres -d vento -f db\init\003-configuracao.sql
 ```
 
 O `psql` pede a senha do usuário `postgres`, definida na instalação.
@@ -164,29 +115,32 @@ Siga a seção abaixo. Para encerrar, use `Ctrl+C` no backend e no broker.
 
 Esperado no serial: `MQTT connected` e `Config subscribed`.
 
-> **Precisa de ajuda para preparar o ambiente?** Veja o [manual de instalação do VS Code, PlatformIO e Wokwi](helper/manual.md).
+> **Precisa de ajuda para preparar o ambiente?** Veja o [manual de instalação do VS Code, PlatformIO e Wokwi](/marco-4/helper/manual.md).
 
 ## Aplicativo Android
 
-A aba **Ajustes** altera os limites de atenção e crítico: o app envia ao backend, que repassa ao ESP32 (cifrado), e a tela mostra "aguardando" até o dispositivo confirmar. A janela de envio e o reset são só do ADMIN (por `curl`, veja `docs/implatacao.md`).
+A aba **Ajustes** altera os limites de atenção e crítico: o app envia ao backend, que repassa ao ESP32 (cifrado), e a tela mostra "aguardando" até o dispositivo confirmar. A janela de envio e o reset são só do ADMIN (por `curl`, veja `marco-4/docs/implantacao.md`).
 
-O aplicativo está em [mobile/](mobile/) (Kotlin e Jetpack Compose). Ele confia **só** na CA do projeto (`certs/ca.crt`), copiada para dentro do app na compilação, e recusa qualquer outro certificado. Por isso um APK só conversa com o backend cujos certificados o geraram: depois de gerar ou regerar os `certs/`, compile de novo.
+O aplicativo está em [marco-4/mobile/](/marco-4/mobile/) (Kotlin e Jetpack Compose). Ele confia **só** na CA do projeto (`marco-4/certs/ca.crt`), copiada para dentro do app na compilação, e recusa qualquer outro certificado. Por isso um APK só conversa com o backend cujos certificados o geraram: depois de gerar ou regerar os `marco-4/certs/`, compile de novo.
 
 Requisitos: JDK 17, Android SDK (plataforma 34) e um emulador ou celular com depuração USB. Com o backend no ar:
 
-```bash
+```powershell
 cd mobile
-echo "sdk.dir=$HOME/Android/Sdk" > local.properties    # no Windows: sdk.dir=C\:\\Users\\...\\AppData\\Local\\Android\\Sdk
-./gradlew assembleDebug                                 # no Windows: .\gradlew.bat assembleDebug
-adb reverse tcp:8080 tcp:8080
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
+.\gradlew.bat assembleDebug
+$adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
+& $adb reverse tcp:8080 tcp:8080
+& $adb install -r app\build\outputs\apk\debug\app-debug.apk
 ```
+
+Abra a pasta `mobile` no Android Studio ao menos uma vez antes, para ele criar o `local.properties` com o caminho do SDK.
 
 O `adb reverse` faz o app acessar `https://localhost:8080`, o único nome aceito pelo certificado da API e pelo backend. Entre com `app` / `vento-app-2026`. No emulador, para mudar o contexto (longitude primeiro):
 
-```bash
-adb emu geo fix -122.0840 37.4220   # casa
-adb emu geo fix -122.1710 37.4430   # mercado
+```powershell
+& $adb emu geo fix -122.0840 37.4220   # casa
+& $adb emu geo fix -122.1710 37.4430   # mercado
 ```
 
 As coordenadas de casa são `context.home.*` e as dos mercados são `context.markets[0].*`, `context.markets[1].*` etc. (qualquer mercado conta; `radius-meters` é opcional, padrão 150). O padrão é o ponto do emulador e um mercado a cerca de 6 km. O app envia a localização no máximo a cada 20 s e só com o app aberto.
@@ -198,11 +152,13 @@ As coordenadas de casa são `context.home.*` e as dos mercados são `context.mar
 | `cd consumer-java && mvn test` | Regra de contexto, previsão, lista de compras, produtor de previsão, papéis e CSRF, segurança de sessão, consumo diário e repositórios em PostgreSQL real (Testcontainers; exige Docker) |
 | `cd mobile && ./gradlew testDebugUnitTest` | Cliente da API (login com CSRF, parsing, falhas, SSE), limitador de envio, estado e textos da interface |
 
-Relatórios: `consumer-java/target/surefire-reports/` e `mobile/app/build/test-results/testDebugUnitTest/`. O `docker compose up --build` compila o backend sem rodar os testes.
+Relatórios: `marco-4/consumer-java/target/surefire-reports/` e `marco-4/mobile/app/build/test-results/testDebugUnitTest/`. O `docker compose up --build` compila o backend sem rodar os testes.
+
+O firmware não tem testes automatizados próprios: ele é verificado por execução no Wokwi.
 
 ## Simulador do ESP32 (sem Wokwi)
 
-`tools/Sim.java` publica, por mTLS e cifrado, 3 dias de histórico e uma leitura atual das 3 células. Útil para testar o backend e o app sem o Wokwi:
+`marco-4/tools/Sim.java` publica, por mTLS e cifrado, 3 dias de histórico e uma leitura atual das 3 células. Útil para testar o backend e o app sem o Wokwi:
 
 ```bash
 cd certs && openssl pkcs12 -export -in esp32.crt -inkey esp32.key -certfile ca.crt -out esp32.p12 -passout pass:changeit && cd ..
@@ -213,25 +169,21 @@ O jar do Paho já está em `~/.m2` depois de um `mvn compile`. Acrescente `now-o
 
 ## Notas de desenvolvimento
 
-1. **Docker:** após mudar o backend, use `docker compose up --build -d`. A imagem compila sem rodar os testes. A API escuta em `0.0.0.0` dentro do container (`SERVER_ADDRESS`). O `docker/config/consumer.properties` é recriado a cada subida a partir do `consumer.example.properties`, então **chave nova vai no exemplo**.
+1. **Docker:** após mudar o backend, use `docker compose up --build -d`. A imagem compila sem rodar os testes. A API escuta em `0.0.0.0` dentro do container (`SERVER_ADDRESS`). O `marco-4/docker/config/consumer.properties` é recriado a cada subida a partir do `consumer.example.properties`, então **chave nova vai no exemplo**.
 2. O endereço do broker vem da variável `BROKER_HOST` (padrão `localhost`), lida no `Config.java`.
 3. O certificado do broker inclui o nome `mosquitto`. Pastas `certs` antigas precisam ser apagadas e o firmware recompilado.
-4. Ao assinar o `config/ack`, o `TelemetryCallback` precisará separar as mensagens por tópico.
-5. O arquivo `db/init/003-configuracao.sql` está apenas sugerido em `docs/contract.md` e ainda precisa ser criado.
-6. `index.html`, `dashboard.css` e `dashboard.js` não estão no repositório, e o `SecurityConfigTest` espera por eles.
+4. Os scripts de `marco-4/db/init` só rodam na criação do banco. Em um banco já existente, aplique a configuração remota com `docker exec vento-postgres psql -U vento -d vento -f /docker-entrypoint-initdb.d/003-configuracao.sql`.
+
 ## Como encerrar
 
-Pare a simulação, use `Ctrl+C` no consumer e no broker e pare o banco:
-
-```powershell
-docker compose stop
-```
+Pare a simulação no VS Code. Na opção 1, use `docker compose down`. Na opção 2, use `Ctrl+C` no backend e no broker.
 
 ## Problemas comuns
 
 | Sintoma | O que fazer |
 |---|---|
-| `certs.h: No such file` | Execute `.\generate-certs.cmd` |
-| Broker volta ao prompt sem saída | A porta 8883 está ocupada. Pare o outro Mosquitto |
-| Consumer não conecta ao banco | Rode `docker compose up -d` e confira `db.password` |
-| `Message discarded ... could not decrypt or authenticate` | Recompile o producer com `pio run` e reinicie broker e consumer |
+| `certs.h: No such file` | Opção 1: execute `docker compose up -d`. Opção 2: execute `.\generate-certs.cmd` |
+| Broker não sobe ou volta ao prompt sem saída | A porta 8883 está ocupada. Pare o outro Mosquitto |
+| Backend não conecta ao banco | Confira `db.url` (porta `5436` no Docker, `5432` no banco local) e `db.password` |
+| `Message discarded ... could not decrypt or authenticate` | Recompile o producer com `pio run` e reinicie broker e backend |
+| App não conecta | Repita o `adb reverse`. Se os certificados mudaram, gere o APK de novo |

@@ -194,6 +194,7 @@ A janela de envio do ESP32 (30 s) não substitui a janela de consumo deslizante 
 
 1. **Consumidor iniciado com o broker indisponível:** o consumer tenta reconectar a cada 5 segundos até conseguir. Ao conectar, assina o tópico e passa a persistir os eventos. Após a primeira conexão, uma queda do broker é tratada pela reconexão automática do cliente Paho.
 2. **Consumidor fora do ar com o ESP32 publicando:** como a sessão é persistente e o QoS é 1, o broker guarda as mensagens e as entrega quando o consumidor volta. Mensagens reentregues são descartadas pela regra de duplicata, caso já tenham sido processadas.
+3. **Broker fora do ar com o ESP32 publicando:** o ESP32 continua lendo, guarda os eventos na fila de reenvio (seção "Fila de reenvio do ESP32") e os publica em ordem quando reconecta, com o `eventId` e os horários originais.
 
 # Marco 4: previsão, contexto e configuração remota
 
@@ -329,6 +330,16 @@ Regras:
 3. A lista contém os itens em `ATENCAO` ou `CRITICO` e só é preenchida quando o usuário está no mercado.
 4. A localização é dado pessoal e deve constar na declaração do projeto.
 
+## Fila de reenvio do ESP32
+
+O ESP32 não publica o evento diretamente. Ao fechar a janela, ele monta o JSON do evento (com `eventId`, `windowStart` e `windowEnd`) e o coloca em uma fila, e a próxima janela começa em seguida. O evento só sai da fila depois que o broker aceita a publicação (QoS 1).
+
+1. Se a publicação falhar ou o broker estiver fora do ar, o evento permanece na fila, e o ESP32 continua lendo as células.
+2. O reenvio é feito em ordem, do mais antigo para o mais novo, e o evento mantém o `eventId` e os horários originais. O consumidor descarta repetições pela regra de duplicata.
+3. A fila guarda até 30 eventos (cerca de 5 minutos em operação normal, com três células e janela de 30 s). Quando enche, descarta o mais antigo e registra o aviso no serial.
+4. A fila fica na RAM e não sobrevive a um reinício do ESP32.
+5. O ESP32 tenta reconectar ao broker a cada 2 s, sem interromper as leituras.
+
 ## Limitação conhecida
 
 Se o banco for apagado, a versão volta a 1 e o ESP32 com uma versão maior salva rejeita a configuração. Nesse caso, apague também a NVS do ESP32.
@@ -337,7 +348,7 @@ Se o banco for apagado, a versão volta a 1 e o ESP32 com uma versão maior salv
 
 O usuário `vento_app` tem apenas `SELECT` e `INSERT`. Para manter essa restrição, **não use `UPDATE`**: cada mudança de estado é uma nova linha, e o estado atual é a linha mais recente do dispositivo. A tabela é a `device_config` do plano.
 
-Arquivo sugerido: `db/init/003-configuracao.sql`
+Arquivo: `db/init/003-configuracao.sql`
 
 ```sql
 CREATE TABLE device_config (

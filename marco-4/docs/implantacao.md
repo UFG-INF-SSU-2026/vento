@@ -1,6 +1,6 @@
 # Marco 4: documentação de implantação
 
-Banco, broker e backend sobem com Docker Compose. O ESP32 roda no Wokwi, pelo VS Code. Há comandos para **Windows (PowerShell)** e para **Linux e macOS (bash ou zsh)**. O projeto foi executado somente no Windows: os comandos de Linux e macOS ainda não foram testados.
+Banco, broker e backend sobem com Docker Compose. O ESP32 roda no Wokwi, pelo VS Code, e o aplicativo roda em um emulador Android. Há comandos para **Windows (PowerShell)** e para **Linux e macOS (bash ou zsh)**. O projeto foi executado somente no Windows: os comandos de Linux e macOS ainda não foram testados.
 
 Blocos sem indicação de sistema valem para todos.
 
@@ -8,7 +8,7 @@ Blocos sem indicação de sistema valem para todos.
 
 Ambiente em que o sistema foi executado. As versões do Windows, do Git, do Docker, do JDK e do Mosquitto são as da máquina usada, e **não o mínimo exigido**.
 
-**Não é preciso instalar JDK, Maven ou Mosquitto para executar o sistema. É necessário acesso à internet.**
+**Para banco, broker e backend, não é preciso instalar JDK, Maven ou Mosquitto. É necessário acesso à internet.**
 
 
 | Componente | Versão | Necessário para |
@@ -27,8 +27,12 @@ Ambiente em que o sistema foi executado. As versões do Windows, do Git, do Dock
 | Biblioteca 256dpi/MQTT | 2.6.0 | ESP32 |
 | ArduinoJson | 7.4.3 | ESP32 |
 | VS Code: PlatformIO IDE e Wokwi | (preencher) | ESP32 (Wokwi exige licença) |
-| JDK | 21.0.4 | Somente para a ferramenta de teste da seção 8 |
-| Mosquitto (clientes) | 2.1.2 | Somente para os testes das seções 7 e 8 |
+| Android Studio | (preencher) | Aplicativo |
+| Gradle (wrapper do projeto) | 8.7 | Aplicativo |
+| Android Gradle Plugin e Kotlin | 8.5.0 e 1.9.0 | Aplicativo |
+| Android SDK (compilação) | plataforma 34 | Aplicativo |
+| JDK | 21.0.4 | Somente para a ferramenta de teste da seção 10 |
+| Mosquitto (clientes) | 2.1.2 | Somente para os testes das seções 8 e 10 |
 
 
 
@@ -39,7 +43,7 @@ git clone https://github.com/UFG-INF-SSU-2026/vento.git
 cd vento/marco-4
 ```
 
-Os comandos partem da pasta `marco-4`.
+Os comandos partem da pasta `marco-4`. Os caminhos citados no texto partem da raiz do projeto.
 
 ## 3. Subir banco, broker e backend
 
@@ -80,13 +84,13 @@ O serviço `preparacao` gera os certificados automaticamente.
 
 | Arquivo | Uso |
 |---|---|
-| `certs/ca.crt`, `certs/ca.key` | Autoridade certificadora local |
-| `certs/broker.crt`, `certs/broker.key` | Identidade do broker |
-| `certs/esp32.crt`, `certs/esp32.key` | Identidade `esp32-kelvin-01` |
-| `certs/consumer.p12` | Identidade `despensa-consumer-java` (backend) |
-| `certs/api.p12` | HTTPS da API |
-| `certs/payload.key` | Chave AES-256 do conteúdo |
-| `producer/src/certs.h` | Certificados e chave embutidos no firmware |
+| `marco-4/certs/ca.crt`, `marco-4/certs/ca.key` | Autoridade certificadora local |
+| `marco-4/certs/broker.crt`, `marco-4/certs/broker.key` | Identidade do broker |
+| `marco-4/certs/esp32.crt`, `marco-4/certs/esp32.key` | Identidade `esp32-kelvin-01` |
+| `marco-4/certs/consumer.p12` | Identidade `despensa-consumer-java` (backend) |
+| `marco-4/certs/api.p12` | HTTPS da API |
+| `marco-4/certs/payload.key` | Chave AES-256 do conteúdo |
+| `marco-4/producer/src/certs.h` | Certificados e chave embutidos no firmware |
 
 Para gerar novamente (depois, recompile o firmware):
 
@@ -118,7 +122,7 @@ Valores **somente para avaliação** em ambiente local.
 | Senha do usuário `vento_app` | `TesteApp2026` |
 | Senha dos arquivos `.p12` | `changeit` |
 
->**note** Quaisquer variaveis de ambiente definidas em `.env` dele têm prioridade. 
+> **Nota:** variáveis definidas em um arquivo `.env` têm prioridade sobre esses valores.
 
 ## 6. ESP32
 
@@ -130,10 +134,40 @@ Depois do passo 3, porque o `certs.h` precisa existir:
 
 Esperado no serial: `MQTT connected` e `Config subscribed`.
 
+Se o broker cair, o ESP32 continua lendo, guarda até 30 eventos (cerca de 5 minutos) e os reenvia em ordem quando a conexão volta, com o identificador e os horários originais. A fila fica na memória RAM e se perde se o ESP32 reiniciar. No serial, a volta aparece como `MQTT reconnected`.
 
-> **Precisa de ajuda para preparar o ambiente?** Veja o [manual de instalação do VS Code, PlatformIO e Wokwi](../helper/manual.md).
 
-## 7. Verificação
+> **Precisa de ajuda para preparar o ambiente?** Veja o [manual de instalação do VS Code, PlatformIO e Wokwi](/marco-4/helper/manual.md).
+
+## 7. Aplicativo Android
+
+Depois do passo 3, porque o app copia o `marco-4/certs/ca.crt` na compilação. Instale o [Android Studio](https://developer.android.com/studio), abra a pasta `marco-4/mobile`, aguarde a sincronização e inicie um emulador.
+
+**Windows:**
+
+```powershell
+cd mobile
+$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
+.\gradlew.bat assembleDebug
+$adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
+& $adb reverse tcp:8080 tcp:8080
+& $adb install -r app\build\outputs\apk\debug\app-debug.apk
+cd ..
+```
+
+**Linux e macOS** (com `adb` no `PATH`):
+
+```bash
+cd mobile
+./gradlew assembleDebug
+adb reverse tcp:8080 tcp:8080
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+cd ..
+```
+
+Entre com `app` / `vento-app-2026`. Se os certificados forem gerados novamente, compile e instale o app de novo.
+
+## 8. Verificação
 
 **Telemetria no backend:**
 
@@ -177,9 +211,19 @@ curl -s --cacert certs/ca.crt -o /dev/null -w "%{http_code}" https://localhost:8
 bash teste-negativo.sh
 ```
 
-## 8. Configuração remota (ferramenta de teste)
+## 9. Configuração remota
 
-Enquanto o backend não publica a configuração. Os argumentos são `configVersion`, `thresholdWarning`, `thresholdCritical` e `windowMs`.
+O app (aba Ajustes) envia os limiares ao backend (`POST /api/devices/esp32-kelvin-01/config`). O backend publica a configuração cifrada e retida em `despensa/esp32-kelvin-01/config` e acompanha a confirmação em `.../config/ack`. O estado (`PENDENTE`, `APLICADA` ou `REJEITADA`) fica na tabela `device_config`.
+
+- Em um banco criado antes desta versão, aplique o script uma vez: `docker exec vento-postgres psql -U vento -d vento -f /docker-entrypoint-initdb.d/003-configuracao.sql`.
+- Sem o Wokwi, `java -cp <paho-jar> tools/Sim.java certs/esp32.p12 device` faz o papel do firmware para essa troca (o arquivo `.p12` é criado conforme o [README](/marco-4/README.md#simulador-do-esp32-sem-wokwi)). Não rode junto com o Wokwi (mesmo client id).
+- A conta `admin` muda a janela com `POST /api/devices/esp32-kelvin-01/config/admin` e o corpo `{"windowMs":60000}` ou `{"reset":true}`.
+
+## 10. Teste manual da configuração (opcional)
+
+Publica uma configuração direto no broker, sem passar pelo backend. No uso normal, quem publica é o backend (seção 9).
+
+**Atenção:** o ESP32 passa a recusar versões menores que a enviada aqui. Não use durante a demonstração pelo app. Os argumentos são `configVersion`, `thresholdWarning`, `thresholdCritical` e `windowMs`.
 
 **Windows:**
 
@@ -209,24 +253,18 @@ Esperado no serial: `"status":"APLICADA"`. Ao final, apague a mensagem retida.
 mosquitto_pub -h localhost -p 8883 --cafile certs/ca.crt --cert certs/consumer.crt --key certs/consumer.key -t despensa/esp32-kelvin-01/config -q 1 -r -n
 ```
 
-## 9. Encerrar
+## 11. Encerrar
 
 ```powershell
 docker compose stop
 ```
 
-Para apagar também os dados do banco e do broker: `docker compose down -v`.
+Para apagar também os dados do banco e do broker: `docker compose down -v`. A versão da configuração volta a 1: reinicie também a simulação do ESP32.
 
-## Configuração remota
+## 12. Pendências
 
-O app (aba Ajustes) envia os limiares ao backend (`POST /api/devices/esp32-kelvin-01/config`). O backend publica a configuração cifrada e retida em `despensa/esp32-kelvin-01/config` e acompanha a confirmação em `.../config/ack`. O estado (`PENDENTE`, `APLICADA` ou `REJEITADA`) fica na tabela `device_config`.
-
-- Em um banco criado antes desta versão, aplique o script uma vez: `docker exec vento-postgres psql -U vento -d vento -f /docker-entrypoint-initdb.d/003-configuracao.sql`.
-- Sem o Wokwi, `java -cp <paho-jar> tools/Sim.java certs/esp32.p12 device` faz o papel do firmware para essa troca. Não rode junto com o Wokwi (mesmo client id).
-- Por `curl`, a conta `admin` muda a janela: `POST /api/devices/esp32-kelvin-01/config/admin` com `{"windowMs":60000}` ou `{"reset":true}`.
-
-## 10. Pendências
-
-| Item | Depende de |
+| Item | Situação |
 |---|---|
-| APK gerado com a CA da demonstração (veja o README, "Aplicativo Android") | App |
+| Versões do VS Code (extensões) e do Android Studio | Preencher na tabela da seção 1 |
+| App em celular físico | Testado somente em emulador |
+| Comandos de Linux e macOS | Não testados |

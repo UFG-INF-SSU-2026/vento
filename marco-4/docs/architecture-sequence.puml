@@ -11,26 +11,27 @@ participant "ESP32 (Wokwi)" as esp32
 == Conexão ==
 backend -> broker : CONNECT (mTLS, sessão persistente)
 backend -> broker : SUBSCRIBE telemetria (QoS 1)
-backend -> broker : SUBSCRIBE config/ack (previsto)
+backend -> broker : SUBSCRIBE config/ack
 esp32 -> esp32 : WiFi, SNTP e leitura da NVS
 esp32 -> broker : CONNECT (mTLS)
 esp32 -> broker : SUBSCRIBE despensa/esp32-kelvin-01/config
 
 == Produtor 1: telemetria ==
 loop janela de envio ou mudança de estado
-  esp32 -> broker : PUBLISH telemetria cifrada (QoS 1)
+  esp32 -> esp32 : enfileira o evento
+  esp32 -> broker : PUBLISH da fila, cifrada (QoS 1)
   broker -> backend : entrega
   backend -> backend : decifra e descarta duplicata
   backend -> banco : INSERT telemetry_events
 end
 
-== Produtor 2: previsão (previsto) ==
+== Produtor 2: previsão ==
 backend -> banco : consulta o histórico
 backend -> backend : calcula dias restantes,\ndata prevista e prioridade
 backend -> banco : grava a previsão
 backend -> app : SSE forecast (previsao.estoque)
 
-== Contexto: entrada no mercado (previsto) ==
+== Contexto: entrada no mercado ==
 usuario -> app : chega ao mercado
 app -> backend : POST /api/context {lat, lon, accuracy, timestamp}
 backend -> banco : grava o contexto
@@ -43,7 +44,7 @@ end
 
 == Configuração remota ==
 usuario -> app : altera os limiares
-app -> backend : POST /api/devices/{id}/config (previsto)
+app -> backend : POST /api/devices/{id}/config
 alt papel sem permissão
   backend --> app : 403
 else permitido
@@ -58,7 +59,7 @@ else permitido
   else fora da faixa ou versão antiga
     esp32 -> broker : config/ack REJEITADA e motivo
   end
-  broker -> backend : entrega o ack (previsto)
+  broker -> backend : entrega o ack
   backend -> banco : nova linha com a situação
 end
 
@@ -72,5 +73,12 @@ esp32 -> broker : PUBLISH telemetria (QoS 1)
 broker -> broker : guarda na sessão persistente
 backend -> broker : reconecta
 broker -> backend : entrega as mensagens da fila
+backend -> banco : INSERT sem repetir o eventId
+== Falha 3: broker fora do ar ==
+esp32 -> esp32 : continua lendo e enfileira os eventos,\ncom eventId e horários originais
+esp32 -> broker : tenta reconectar a cada 2 s
+esp32 -> broker : reconecta e assina config
+esp32 -> broker : PUBLISH dos eventos da fila, em ordem
+broker -> backend : entrega
 backend -> banco : INSERT sem repetir o eventId
 @enduml
