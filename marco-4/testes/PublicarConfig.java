@@ -10,10 +10,10 @@ import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 
 /**
- * Ferramenta de teste (K1 e K2): gera uma configuração cifrada, no formato de docs/contract.md.
+ * Ferramenta de teste : gera uma configuração cifrada, no formato de docs/contract.md.
  * Não faz parte do sistema. Não valida as faixas, para permitir testar a rejeição no ESP32.
  *
- * Uso, dentro de marco-4:
+ * Uso:
  *   java testes/PublicarConfig.java configVersion thresholdWarning thresholdCritical windowMs
  * Gera certs/config.bin (pasta ignorada pelo Git), para publicar com o mosquitto_pub.
  */
