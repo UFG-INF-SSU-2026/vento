@@ -26,8 +26,10 @@ Ambiente em que o sistema foi executado. As versões do Windows, do Git, do Dock
 | PlatformIO, plataforma Espressif 32 | 7.1.3 | ESP32 |
 | Biblioteca 256dpi/MQTT | 2.6.0 | ESP32 |
 | ArduinoJson | 7.4.3 | ESP32 |
-| VS Code: PlatformIO IDE e Wokwi | 1.149.0 | ESP32 (Wokwi exige licença) |
-| Android Studio | (hugo preencher) | Aplicativo |
+| VS Code | 1.149.0 | ESP32 |
+| Extensão PlatformIO IDE | 3.3.4 | ESP32 |
+| Extensão Wokwi Simulator | 4.1.0 | ESP32 (exige licença) |
+| Android Studio | (preencher) | Aplicativo |
 | Gradle (wrapper do projeto) | 8.7 | Aplicativo |
 | Android Gradle Plugin e Kotlin | 8.5.0 e 1.9.0 | Aplicativo |
 | Android SDK (compilação) | plataforma 34 | Aplicativo |
@@ -263,7 +265,8 @@ Para apagar também os dados do banco e do broker: `docker compose down -v`. A v
 
 ## 12. Pendências
 
-| VS Code | 1.149.0   | ESP32 |
-| Extensão PlatformIO IDE | 3.3.4 | ESP32 |
-| Extensão Wokwi Simulator | 4.1.0 | ESP32 (exige licença) |
-| Android Studio | ##hugo preencher | Aplicativo |
+| Item | Situação |
+|---|---|
+| Versão do Android Studio | Preencher na tabela da seção 1 |
+| Aplicativo em celular físico | Testado somente em emulador |
+| Comandos de Linux e macOS | Não testados |

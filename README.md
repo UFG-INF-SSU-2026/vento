@@ -23,7 +23,7 @@ Nas atividades práticas, o sistema é construído por partes, em forma de prot�
 | Entrega | O que traz |
 |---|---|
 | Marco 3 | Comunicação protegida com certificados dos dois lados (mTLS), permissões por tópico (ACL) e conteúdo cifrado (AES-256-GCM), além do consumidor Java com banco PostgreSQL e API HTTPS com login |
-| Marco 4 (em andamento) | Aplicativo Android, previsão de término do estoque, contexto de localização com lista de compras, configuração remota do ESP32 com confirmação, fila de reenvio de eventos no firmware, perfis de acesso (USER e ADMIN) e execução do banco, broker e backend com Docker |
+| Marco 4 | Aplicativo Android, previsão de término do estoque, contexto de localização com lista de compras, configuração remota do ESP32 com confirmação, fila de reenvio de eventos no firmware, perfis de acesso (USER e ADMIN) e execução do banco, broker e backend com Docker |
 
 Ciclo fechado no Marco 4: `ESP32 → backend → app → configuração → ESP32`. Pendentes: relatório final, artigo e vídeo.
 

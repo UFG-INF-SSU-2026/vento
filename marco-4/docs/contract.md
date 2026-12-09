@@ -2,7 +2,7 @@
 
 ## Versão atual da telemetria: 2 (desde o Marco 3)
 
-Este contrato descreve o evento publicado pelo protótipo do Marco 3 (ESP32 simulado no Wokwi, com 3 potenciômetros simulando 3 células de carga). Ele evolui o contrato da versão 1 (Marco 2) e continua implementando o evento E1 definido na Atividade 2, agora como resumo de janela de tempo.
+Este contrato descreve o evento de telemetria publicado pelo ESP32 (simulado no Wokwi, com 3 potenciômetros simulando 3 células de carga), definido no Marco 3 e mantido no Marco 4. Ele evolui o contrato da versão 1 (Marco 2) e continua implementando o evento E1 definido na Atividade 2, agora como resumo de janela de tempo. As extensões do Marco 4 (configuração remota, confirmação, previsão, contexto e fila de reenvio) estão a partir da seção "Marco 4: previsão, contexto e configuração remota".
 
 A versão 1 permanece documentada na pasta `marco-2` e não foi alterada.
 
@@ -132,8 +132,8 @@ Célula inválida (sem estatísticas):
 1. **Leitura:** o ESP32 lê cada célula 1 vez por segundo.
 2. **Validade:** leitura entre 10 g e 480 g (inclusive) é válida. Fora disso é inválida.
 3. **Estatísticas:** `lastValue`, `avgValue`, `minValue` e `maxValue` consideram só leituras válidas. Se a janela não tiver nenhuma, os quatro campos vão como `null`, e `invalidCount` igual a `readingsCount` indica o motivo.
-4. **Fechamento por tempo:** a cada 30 s a janela fecha, o ESP32 publica `WINDOW_SUMMARY` e abre uma janela nova. O tamanho da janela é uma constante do firmware, configurável.
-5. **Fechamento por estado:** toda mudança de estado fecha a janela na hora, publica `STATE_CHANGE` (janela parcial) e abre uma janela nova. O campo `state` do evento é o estado novo.
+4. **Fechamento por tempo:** ao fim da janela, o ESP32 gera o evento `WINDOW_SUMMARY`, coloca-o na fila de reenvio e abre uma janela nova. O tamanho da janela é de 30 s por padrão e pode ser alterado pela configuração remota (`windowMs`, entre 10 e 120 s).
+5. **Fechamento por estado:** toda mudança de estado fecha a janela na hora, gera o evento `STATE_CHANGE` (janela parcial), coloca-o na fila de reenvio e abre uma janela nova. O campo `state` do evento é o estado novo.
 6. **Sem sobreposição:** o `windowStart` de uma janela é igual ao `windowEnd` da anterior.
 7. **Independência entre células:** cada célula tem a própria janela, a própria máquina de estados e o próprio `sequence`.
 

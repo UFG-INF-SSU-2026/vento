@@ -24,7 +24,7 @@ Pilha do Kelvin no Docker (banco, broker com a ACL nova e meu backend) + simulad
 - Previsão: taxas de 100, 60 e 40 g/dia, dias restantes 4,0, 2,0 e 0,8; prioridades `NORMAL`, `ALTA`, `ALTA`; `validUntil` 1 hora depois de `generatedAt`.
 - Contexto: em casa, `atMarket: false` e lista vazia; no mercado, `atMarket: true` com os itens `CRITICO` e `ATENCAO`.
 - Autorização: sem sessão 401; conta do app em `/api/admin/...` e em `/config/admin`, 403; conta admin, 200.
-- App no emulador (API 36): login com a conta `app`, previsão na aba Estoque, "No mercado" com a lista na aba Compras (capturas em `docs/evidencias/`).
+- App no emulador (API 36): login com a conta `app`, previsão na aba Estoque, "No mercado" com a lista na aba Compras (capturas em `docs/evidencias/app_backend`).
 
 ## Verificado na configuração remota (29/11)
 
